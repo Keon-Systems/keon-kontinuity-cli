@@ -35,6 +35,7 @@ try {
       'version:primary': 'kontinuity --version',
       'version:alias': 'continuity --version',
       'demo:installed': 'kontinuity demo --json',
+      'profiles:installed': 'kontinuity profiles list --json',
     },
   }));
   run(['install', '--offline', '--no-audit', '--no-fund', '--no-package-lock', tarball]);
@@ -42,6 +43,10 @@ try {
     const output = run(['run', '--silent', command]);
     assert.equal(output.split(/\s+/).at(-1), version);
   }
+  const profiles = JSON.parse(run(['run', '--silent', 'profiles:installed']));
+  const alias = profiles.aliases.find(({ canonical }) => canonical === 'proj_kontinuity');
+  assert.deepEqual(alias?.legacy, ['proj_continuity']);
+  assert.equal(alias?.writesTo, 'proj_continuity');
   const demo = JSON.parse(run(['run', '--silent', 'demo:installed']));
   assert.equal(demo.synthetic, true);
   assert.deepEqual(demo.steps.map((step) => step.action), ['stage', 'private_read', 'confirm_share', 'shared_read']);

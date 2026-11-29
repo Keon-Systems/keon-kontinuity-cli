@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import { CortexClient, grant, type CortexTransport, type Identity } from "../src/cortex.ts";
 import { loadConfig, loadSecret, type ContinuityConfig } from "../src/config.ts";
 import { assertId, slugify } from "../src/ids.ts";
-import { assertRegisteredProfileId, resolveProfileId } from "../src/profile-registry.ts";
+import { aliasFor, assertRegisteredProfileId, resolveProfileId } from "../src/profile-registry.ts";
 import { GatewayProfileError, loadGatewayConnection } from "./gateway-client.ts";
 import { GatewayCortexTransport } from "./gateway-transport.ts";
 import { loadState, saveState, type LocalState } from "./state.ts";
@@ -79,13 +79,18 @@ export async function gitExec(args: string[]): Promise<string | undefined> {
   }
 }
 
+function projectProfileLabel(id: string): string {
+  const alias = aliasFor(id);
+  return alias?.kind === "proj" ? alias.canonical : id;
+}
+
 export async function resolveProfile(cwd: string): Promise<{ profileId: string; label: string; source: ProfileSource }> {
   // Local-only pin preserves an existing profile when a repository gains or changes a remote.
   // Every resolved id passes through the read-through alias layer (src/profile-registry.ts): a
   // legacy name and its canonical name are one live profile — old ids keep resolving, nothing moves.
   // Configured named profiles are already resolved at config load (src/config.ts).
   const pinned = await gitExec(["-C", cwd, "config", "--local", "--get", "continuity.profile"]);
-  if (pinned) return { profileId: resolveProfileId(assertId(pinned, "continuity.profile")), label: pinned, source: "pin" };
+  if (pinned) return { profileId: resolveProfileId(assertId(pinned, "continuity.profile")), label: projectProfileLabel(pinned), source: "pin" };
   const top = await gitExec(["-C", cwd, "rev-parse", "--show-toplevel"]);
   if (top) {
     const path = join(top, ".continuity.json");
@@ -102,7 +107,7 @@ export async function resolveProfile(cwd: string): Promise<{ profileId: string; 
         throw new Error(`${path} must contain a string "profile"`);
       }
       const raw = assertId((file as { profile: string }).profile, `${path} profile`);
-      return { profileId: resolveProfileId(raw), label: raw, source: "project-file" };
+      return { profileId: resolveProfileId(raw), label: projectProfileLabel(raw), source: "project-file" };
     }
   }
   // Windows-style paths (C:\\repo\\app, WSL mounts) must also yield a directory name.
@@ -170,7 +175,7 @@ export async function createRuntime(opts: CreateRuntimeOptions): Promise<Runtime
   const cfg = loadConfig();
   const runtimeName = normalizeRuntimeName(opts.runtimeName);
   const resolved: { profileId: string; label: string; source: ProfileSource } = opts.profileId
-    ? { profileId: resolveProfileId(assertId(opts.profileId, "profileId")), label: opts.profileId, source: "explicit" }
+    ? { profileId: resolveProfileId(assertId(opts.profileId, "profileId")), label: projectProfileLabel(opts.profileId), source: "explicit" }
     : await resolveProfile(opts.cwd);
   const generationRaw = process.env.CONTINUITY_GENERATION?.trim();
   const generation = generationRaw ? assertId(generationRaw, "CONTINUITY_GENERATION") : undefined;
@@ -197,7 +202,7 @@ export async function createRuntime(opts: CreateRuntimeOptions): Promise<Runtime
       cfg,
       runtimeName,
       profileId: gatewayProfile,
-      projectLabel: sameProfile ? resolved.label : gatewayProfile,
+      projectLabel: sameProfile ? resolved.label : projectProfileLabel(gatewayProfile),
       profileSource: sameProfile ? resolved.source : "gateway",
       generation,
       transport: "gateway",
