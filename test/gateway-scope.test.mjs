@@ -24,7 +24,7 @@ async function run({ requested, configured = 'proj_alpha', auth = 'api-key', cwd
     mkdirSync(cwd, { recursive: true });
     mkdirSync(config, { recursive: true });
     mkdirSync(stateDir, { recursive: true });
-    const sentinel = join(stateDir, 'proj_alpha.json');
+    const sentinel = join(stateDir, `${configured || 'proj_alpha'}.json`);
     const content = '{"version":1,"pending":[],"shared":[],"sentinel":"unchanged"}';
     writeFileSync(sentinel, content);
     writeFileSync(join(config, 'config.json'), JSON.stringify({ gatewayUrl: endpoint, gatewayProfileId: configured, tenantId: 'tnt_test' }));
@@ -46,6 +46,7 @@ async function run({ requested, configured = 'proj_alpha', auth = 'api-key', cwd
     });
     assert.equal(readFileSync(sentinel, 'utf8'), content);
     assert.equal(existsSync(join(stateDir, 'proj_beta.json')), false);
+    assert.equal(existsSync(join(stateDir, 'proj_kontinuity.json')), false);
     if (cli) return result;
     assert.equal(result.code, 0, result.stderr);
     return JSON.parse(result.stdout);
@@ -80,6 +81,21 @@ test('ordinary and explicit Gateway commands reject the mismatch before any oper
 test('matching projects and aliases remain usable', async () => {
   assert.deepEqual(await run({ requested: 'proj_alpha' }), { profileId: 'proj_alpha', label: 'proj_alpha', source: 'explicit' });
   assert.deepEqual(await run({ requested: 'actor_me', configured: 'proj_me' }), { profileId: 'proj_me', label: 'actor_me', source: 'explicit' });
+});
+
+test('both Kontinuity names retain the existing Gateway scope for API keys and bearer credentials', async () => {
+  const before = requests;
+  for (const auth of ['api-key', 'bearer']) {
+    for (const requested of ['proj_continuity', 'proj_kontinuity']) {
+      assert.deepEqual(await run({ requested, configured: 'proj_continuity', auth }), {
+        profileId: 'proj_continuity', label: 'proj_kontinuity', source: 'explicit',
+      });
+    }
+  }
+  assert.deepEqual(await run({ configured: 'proj_continuity' }), {
+    profileId: 'proj_continuity', label: 'proj_kontinuity', source: 'gateway',
+  });
+  assert.equal(requests, before);
 });
 
 test('inferred project describes the effective Gateway profile', async () => {

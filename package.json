@@ -1,6 +1,6 @@
 {
   "name": "@keon-systems/kontinuity-cli",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Kontinuity shared project memory CLI for coding agents",
   "type": "module",
   "license": "Apache-2.0",
@@ -16,7 +16,12 @@
     "kontinuity": "dist/cli/continuity.js",
     "continuity": "dist/cli/continuity.js"
   },
-  "files": ["dist", "README.md", "LICENSE", "NOTICE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "engines": {
     "node": ">=22.18"
   },

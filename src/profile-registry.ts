@@ -37,7 +37,7 @@ export const PROFILE_KINDS: readonly ProfileKindSpec[] = [
   {
     kind: "proj",
     prefix: "proj_",
-    meaning: "project scopes — one repository, product or workspace per profile (proj_continuity, proj_deck, proj_<repo>)",
+    meaning: "project scopes — one repository, product or workspace per profile (proj_kontinuity, proj_deck, proj_<repo>)",
     registered: "2026-11-03",
   },
   {
@@ -76,6 +76,13 @@ export interface ProfileAlias {
 }
 
 export const PROFILE_ALIASES: readonly ProfileAlias[] = [
+  {
+    kind: "proj",
+    canonical: "proj_kontinuity",
+    legacy: ["proj_continuity"],
+    writesTo: "proj_continuity",
+    note: "The pinned Kontinuity project keeps its existing Cortex and Gateway identity.",
+  },
   {
     kind: "proj",
     canonical: "proj_keon_systems_keon_kontinuity",

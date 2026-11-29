@@ -10,7 +10,7 @@ The product is Kontinuity. The npm package is `@keon-systems/kontinuity-cli`. Th
 
 Use Node.js 22.18 or newer on Linux, macOS, or Windows.
 
-Download the v0.2.0 tarball and its SHA-256 checksum from [GitHub Releases](https://github.com/Keon-Systems/keon-kontinuity-cli/releases/tag/v0.2.0), or build from source below. The [hosted handoff verification](docs/hosted-release-verification.md) records the reader, writer, and owner check.
+Download the latest tarball and its SHA-256 checksum from [GitHub Releases](https://github.com/Keon-Systems/keon-kontinuity-cli/releases/latest), or build from source below. The [hosted handoff verification](docs/hosted-release-verification.md) records the reader, writer, and owner check.
 
 ### Build from source
 
@@ -21,7 +21,7 @@ git clone https://github.com/Keon-Systems/keon-kontinuity-cli.git
 cd keon-kontinuity-cli
 npm ci
 npm pack
-npm install --global ./keon-systems-kontinuity-cli-0.2.0.tgz
+npm install --global ./keon-systems-kontinuity-cli-0.2.1.tgz
 kontinuity --version
 kontinuity demo
 ~~~
@@ -39,6 +39,8 @@ kontinuity gateway login
 kontinuity gateway status
 kontinuity --as codex --project proj_example status
 ~~~
+
+Use `--project proj_kontinuity` for the pinned Kontinuity work profile. The legacy name `proj_continuity` selects the same Cortex history and Gateway binding.
 
 Use the same project profile on each machine. The Gateway verifies which profiles and operations each credential can access. Use the runtime name for the coding agent at the keyboard or in the hook.
 
