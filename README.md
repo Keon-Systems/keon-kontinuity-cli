@@ -2,6 +2,8 @@
 
 Kontinuity carries confirmed project memory between coding agents and machines. Run it in a terminal, from an agent hook, or as a stdio MCP server. It keeps agent inferences private to their own role until you confirm them.
 
+[![Claude Code on macOS, Codex on Windows, and Gemini CLI on Linux share one project memory. Owner approval makes a decision available to other agents. The handoff record traces its source, approval, and recall.](docs/images/kontinuity-shared-memory.webp)](docs/hosted-release-verification.md)
+
 This repository contains the standalone memory CLI and its client code. The Kontinuity Deck and memory services are distributed separately. [Kontinuity CLI overview](https://kontinuity.net/cli/)
 
 The product is Kontinuity. The npm package is `@keon-systems/kontinuity-cli`. The primary executable is `kontinuity`. The previous executable remains available during migration.
