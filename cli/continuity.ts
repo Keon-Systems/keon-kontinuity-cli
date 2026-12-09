@@ -150,7 +150,7 @@ function parseArgs(argv: string[]): Args {
   const nested: Record<string, string[]> = {
     git: ["install-hooks", "prepare-commit-msg"], profiles: ["list", "migrate-preview"],
     project: ["help", "list", "show", "create", "bind-workspace", "grants", "rigor", "archive", "migrate"],
-    gateway: ["help", "login", "logout", "status", "tools", "briefing", "passport", "recall", "remember", "stage", "feedback", "proposals", "share", "supersede", "close", "project"],
+    gateway: ["help", "login", "logout", "status", "ready", "tools", "briefing", "passport", "recall", "remember", "stage", "feedback", "proposals", "share", "supersede", "close", "project"],
     schema: ["list", "propose", "approve", "retire"], prefs: ["list", "retire", "candidates", "accept", "reject"],
     outbox: ["flush", "retry", "drop"], feedback: ["applied", "not-applicable", "outcome"],
   };
