@@ -46,11 +46,22 @@ Use `--project proj_kontinuity` for the pinned Kontinuity work profile. The lega
 
 Use the same project profile on each machine. The Gateway verifies which profiles and operations each credential can access. Use the runtime name for the coding agent at the keyboard or in the hook.
 
-The CLI can also use an existing direct Cortex endpoint for local development. Set `cortexUrl`, `tenantId`, and `ownerActor` in `~/.config/continuity/config.json` to match that service. Put its development secret in the configured `secretFile`, which defaults to `~/.config/continuity/cortex-secret`, and restrict file access to your user. The `~` directory is your user home on each platform.
+## Share through the hosted Gateway
 
-## Hand off confirmed context
+With CLI v0.2.1, stage the decision from the writer’s enrollment. Copy the full `shard_id` returned by the first command. Once the user has reviewed the exact text and approved sharing it with project agents, replace `SOURCE_ID` with that ID in the second command.
 
-Replace `proj_example` with the project selected during setup. On the first machine, start by staging a fixture decision for review.
+~~~sh
+kontinuity --json gateway stage "Cap retry attempts at two."
+kontinuity --json gateway share SOURCE_ID "Cap retry attempts at two." --user-confirmed
+~~~
+
+`gateway share` creates a proposal and attempts to approve it using the same enrollment. The flag asserts the user’s approval. The enrollment also needs `curation.approve`. A successful disposition returns the shared `derived_shard_id`. If approval is refused after the proposal is created, save the proposal ID from the error, find it with `kontinuity gateway proposals pending`, and ask an authorized owner to review the existing proposal using the Gateway’s `keon.cortex.curation.dispose.v1` tool with action `approve`. The [hosted verification](docs/hosted-release-verification.md) records that separate-owner path.
+
+From the reader’s own enrollment for this project, run `kontinuity --json gateway recall "Cap retry attempts at two."` and compare the returned `shard_id` with the approved `derived_shard_id`. This response contains the Gateway’s raw recall results.
+
+## Share through direct Cortex
+
+Use a direct Cortex development profile configured with `cortexUrl`, `tenantId`, `ownerActor`, and a user-readable `secretFile` in `~/.config/continuity/config.json`. Use a profile without a configured Gateway endpoint for these commands. Replace `proj_example` with your project and stage a decision under the writer’s role.
 
 ~~~sh
 echo '{"decisions":[{"text":"Cap retry attempts at two.","keywords":["retry","limit","release"]}]}' | kontinuity --as claude --project proj_example stage
@@ -58,12 +69,12 @@ echo '{"decisions":[{"text":"Cap retry attempts at two.","keywords":["retry","li
 
 In Windows PowerShell the same pipeline works with `Write-Output` in place of `echo`.
 
-Inspect `pending`. Replace `RECORD_ID` with the displayed ID and run `share` after reviewing and approving the decision. On the second machine use its own agent identity and the same project profile. If you use Gateway, each machine needs an enrollment for its agent role.
+Inspect `pending`. Replace `RECORD_ID` with the displayed ID and run `share` after reviewing and approving the decision. Use a separate reader role in the same project to see the shared decision. Direct Cortex recall checks the record identity against its content.
 
 ~~~sh
 kontinuity --as claude --project proj_example pending
 kontinuity --as claude --project proj_example share RECORD_ID --user-confirmed
-kontinuity --as codex --project proj_example briefing
+kontinuity --as codex --project proj_example briefing --ids
 kontinuity --as codex --project proj_example recall "retry limit"
 ~~~
 

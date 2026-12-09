@@ -246,7 +246,7 @@ const REFUSAL_HINTS: Record<string, string> = {
   CORTEX_ROUTE_UNAVAILABLE:
     "Cortex does not serve this route yet (curation list, GET /v1/curation/proposals, is not deployed behind this Gateway). Nothing is wrong with your credential; try again once Cortex is updated",
   CORTEX_CAPABILITY_REQUIRED:
-    "this machine's enrollment does not hold the curation.approve capability, so it may propose but not approve or supersede. Nothing was approved or superseded; the operator must grant the capability on the enrollment",
+    "Approval or supersession requires curation.approve on the approving enrollment. If a proposal ID was reported, give that ID and the reviewed text to an authorized project owner for disposition",
 };
 
 /** Pull a governed refusal out of an error envelope (tools/call) or a JSON-RPC error's `data`. */
@@ -1181,8 +1181,8 @@ export class GatewayClient {
 
   /**
    * remember → memory.write (G-4). The user-confirmed record is written through the governed
-   * write; the receipt it returns is the whole truth. The local path's curation promotion is not
-   * part of this surface (`share` fails closed), so this never claims "shared with every agent".
+   * write. Its receipt covers the write alone. Sharing uses a separate curation proposal
+   * and a disposition by an enrollment with curation.approve.
    * Like the local remember, it refuses without `userConfirmed` — writing what "you said" needs
    * the user to have said it.
    */

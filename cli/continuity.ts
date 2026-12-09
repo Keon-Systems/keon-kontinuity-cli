@@ -537,7 +537,7 @@ async function stageItems(rt: Runtime, a: Args, sessionId: string, items: { cont
     `${label}: ${saved} of ${results.length} saved as PRIVATE to ${rt.runtimeName} (pending user review). Nothing is shared yet.${notSaved ? ` ${notSaved} NOT saved — see below. Do not tell the user those were remembered.` : ""}`,
     ...results.map((r) => [writeLine(r.outcome, r.content, r.unsure ? "(unsure) " : ""), ...formatPreWrite(r.check).map((l) => `      ${l}`)].join("\n")),
     ``,
-    notSaved ? `Unsaved items are kept safely in the outbox and retried automatically; check with \`kontinuity outbox\`, deliver now with \`kontinuity outbox flush\`.` : `Next: show this list to the user, ask which to share with every agent, then run`,
+    notSaved ? `Unsaved items are kept safely in the outbox and retried automatically; check with \`kontinuity outbox\`, deliver now with \`kontinuity outbox flush\`.` : `Next: show this list to the user, ask which to share with agents in this project, then run`,
     ...(notSaved ? [] : [`  kontinuity share <id…> --user-confirmed     and/or     continuity drop <id…>`]),
   ].join("\n");
   const itemsJson = results.map((r) => ({ content: r.content, unsure: r.unsure, contradictionCheck: r.check, ...r.outcome }));
@@ -1570,7 +1570,7 @@ async function cmdGateway(a: Args): Promise<void> {
         const text = rest.join(" ").trim();
         if (!text) return die("usage: kontinuity gateway remember <text…> --user-confirmed", 2);
         const w = await client.remember({ content: text, userConfirmed: true });
-        return out(a, `written via keon.cortex.memory.write.v1 · shard ${short(w.shard_id)} · decision ${short(w.decision_id)}\nNOTE: the gateway surface has no curation promotion — this record was written, NOT "shared with every agent" (share/supersede/close are refused on this transport).`, w);
+        return out(a, `written via keon.cortex.memory.write.v1 · shard ${short(w.shard_id)} · decision ${short(w.decision_id)}\nThis write has no sharing approval. To share with project agents, review the text and run kontinuity gateway share ${w.shard_id} "<reviewed text>" --user-confirmed. Approval requires curation.approve.`, w);
       }
       case "stage": {
         const text = rest.join(" ").trim();
