@@ -1549,6 +1549,9 @@ async function cmdGatewayReady(a: Args): Promise<void> {
     await new GatewayClient(connection).search("kontinuity gateway readiness", { limit: 1, profileId });
   } catch (e) {
     if (e instanceof GatewayRefusedError) {
+      if (e.retryable || (e.httpStatus !== undefined && e.httpStatus >= 500)) {
+        return report(false, "unavailable", "The Gateway read service is unavailable. Retry the check.", 1);
+      }
       return report(false, "refused", "Gateway refused the read. Ask the administrator to check the credential and project read grant.", 1);
     }
     if (e instanceof GatewayContractError) {
