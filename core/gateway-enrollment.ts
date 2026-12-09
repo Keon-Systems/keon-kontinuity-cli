@@ -252,7 +252,8 @@ export async function loginGateway(input: GatewayLoginInput = {}, deps: GatewayL
         await client.search("kontinuity gateway login check", { limit: 1, profileId });
       } catch (e) {
         if (e instanceof GatewayRefusedError && (e.code === "MCP_PROFILE_DENIED" || e.code === "MCP_KEY_REVOKED")) throw loginVerificationError(e);
-        verificationNote = `the credential works, but the profile probe did not complete: ${e instanceof Error ? e.message : String(e)}`;
+        verified = false;
+        verificationNote = "The Gateway listed tools but the profile read failed. Run gateway ready --project <project-id> to check access.";
       }
     }
   }

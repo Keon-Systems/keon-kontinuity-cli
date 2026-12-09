@@ -34,13 +34,16 @@ If you already have a Kontinuity installation providing these commands, use `nod
 
 ## Connect to shared memory
 
-For hosted memory, get a Keon MCP Gateway credential and the project profile from your administrator. Enroll each machine with the credential issued for it. Login prompts for the secret without echoing it and checks the credential before storing it. Hosted account access is [by request](https://kontinuity.net/docs/install/#request).
+For hosted memory, get a Keon MCP Gateway credential and the project profile from your administrator. Enroll each machine with the credential issued for it. Login prompts for the secret without echoing it and checks the credential before storing it.
 
 ~~~sh
 kontinuity gateway login
 kontinuity gateway status
+kontinuity --json --project proj_example gateway ready
 kontinuity --as codex --project proj_example status
 ~~~
+
+Use `gateway status` to inspect local configuration. Use `gateway ready` from this source build to gate a script. It sends one bounded search and prints no record contents. An empty successful read counts. Exit 0 and JSON code `read_ready` prove this enrollment can read the selected project. Exit 5 means local configuration or profile needs attention, exit 1 means the live read failed, and exit 2 means incorrect usage. The JSON includes `ready`, `code`, `profile_id`, and a recovery `message`. Sharing a decision still requires an owner disposition.
 
 Use `--project proj_kontinuity` for the pinned Kontinuity work profile. The legacy name `proj_continuity` selects the same Cortex history and Gateway binding.
 

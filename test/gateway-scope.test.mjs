@@ -15,7 +15,7 @@ const endpoint = `http://127.0.0.1:${server.address().port}/mcp`;
 const runtimeUrl = new URL('../core/runtime.ts', import.meta.url).href;
 const cliPath = fileURLToPath(new URL('../dist/cli/continuity.js', import.meta.url));
 
-async function run({ requested, configured = 'proj_alpha', auth = 'api-key', cwdName = 'beta', cli } = {}) {
+async function run({ requested, configured = 'proj_alpha', auth = 'api-key', cwdName = 'beta', gatewayUrl = endpoint, cli } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'gateway-scope-'));
   try {
     const cwd = join(root, cwdName);
@@ -27,7 +27,7 @@ async function run({ requested, configured = 'proj_alpha', auth = 'api-key', cwd
     const sentinel = join(stateDir, `${configured || 'proj_alpha'}.json`);
     const content = '{"version":1,"pending":[],"shared":[],"sentinel":"unchanged"}';
     writeFileSync(sentinel, content);
-    writeFileSync(join(config, 'config.json'), JSON.stringify({ gatewayUrl: endpoint, gatewayProfileId: configured, tenantId: 'tnt_test' }));
+    writeFileSync(join(config, 'config.json'), JSON.stringify({ gatewayUrl, gatewayProfileId: configured, tenantId: 'tnt_test' }));
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(KEON_MCP_|CONTINUITY_|CORTEX_)/i.test(key)));
     Object.assign(env, { HOME: root, USERPROFILE: root, XDG_STATE_HOME: join(root, 'state') });
     if (auth === 'api-key') Object.assign(env, { KEON_MCP_API_KEY: 'fixture', KEON_MCP_TENANT_ID: 'tnt_test', KEON_MCP_ACTOR_ID: 'agent_test' });
@@ -102,4 +102,75 @@ test('inferred project describes the effective Gateway profile', async () => {
   assert.deepEqual(await run(), { profileId: 'proj_alpha', label: 'proj_alpha', source: 'gateway' });
   assert.deepEqual(await run({ cwdName: 'alpha' }), { profileId: 'proj_alpha', label: 'alpha', source: 'cwd' });
   assert.deepEqual(await run({ configured: '', auth: 'bearer' }), { profileId: 'proj_beta', label: 'beta', source: 'cwd' });
+});
+
+test('ready performs only a bounded scoped search and never prints returned records or refusal details', async t => {
+  const calls = [];
+  let response;
+  const probe = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const { id, method, params } = JSON.parse(body);
+    if (method === 'notifications/initialized') return res.writeHead(202).end();
+    let result;
+    if (method === 'initialize') result = { protocolVersion: '2025-11-25' };
+    else {
+      calls.push({ method, params });
+      result = { structuredContent: { correlation_id: 'test', tool: params.name, ok: true,
+        decision: { status: 'approved' }, receipts: { request: 'test' }, ...response } };
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }));
+  });
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  t.after(() => probe.close());
+  const gatewayUrl = `http://127.0.0.1:${probe.address().port}/mcp`;
+  const ready = project => run({ gatewayUrl, cli: ['--json', '--project', project, 'gateway', 'ready'] });
+  const mismatch = await ready('proj_beta');
+  assert.equal(mismatch.code, 5);
+  assert.equal(JSON.parse(mismatch.stdout).code, 'profile');
+  assert.equal(calls.length, 0);
+
+  const secret = 'private-test-record';
+  for (const [envelope, exit, code] of [
+    [{ result: { shards: [] } }, 0, 'read_ready'],
+    [{ result: { shards: [{ content: secret }] } }, 0, 'read_ready'],
+    [{ ok: false, error: { code: 'MCP_PROFILE_DENIED', message: secret, http_status: 403 } }, 1, 'refused'],
+    [{ ok: false, error: { code: 'CORTEX_SEARCH_FAILED', message: secret, http_status: 503 } }, 1, 'unavailable'],
+    [{ result: { content: secret } }, 1, 'response'],
+    [{ decision: {}, result: { shards: [] } }, 1, 'response'],
+  ]) {
+    response = envelope;
+    const r = await ready('proj_alpha');
+    assert.equal(r.code, exit, r.stderr);
+    const json = JSON.parse(r.stdout);
+    assert.equal(json.ready, exit === 0);
+    assert.equal(json.code, code);
+    assert.equal(json.profile_id, 'proj_alpha');
+    assert.ok(!(r.stdout + r.stderr).includes(secret));
+    assert.equal(calls.length, 1);
+    const { method, params } = calls.pop();
+    assert.equal(method, 'tools/call');
+    assert.equal(params.name, 'keon.cortex.memory.search.v1');
+    assert.equal(params.profile_id, 'proj_alpha');
+    assert.deepEqual(params.arguments, { query: 'kontinuity gateway readiness', limit: 1 });
+  }
+});
+
+test('login records no verified timestamp when tools list succeeds but the scoped read fails', async () => {
+  const { loginGateway } = await import('../dist/core/gateway-enrollment.js');
+  const root = mkdtempSync(join(tmpdir(), 'gateway-login-'));
+  try {
+    const credentialPath = join(root, 'credential.json');
+    const login = await loginGateway({
+      endpoint, authKind: 'api-key', apiKey: 'fixture', actorId: 'agent_test',
+      tenantId: 'tnt_test', profileId: 'proj_alpha',
+    }, {
+      env: {}, configPath: join(root, 'config.json'), credentialPath,
+      client: () => ({ listTools: async () => [], search: async () => { throw new Error('private detail'); } }),
+    });
+    assert.equal(login.verified, false);
+    assert.equal(JSON.parse(readFileSync(credentialPath, 'utf8')).verifiedAt, undefined);
+    assert.match(login.verificationNote, /gateway ready/);
+    assert.doesNotMatch(login.verificationNote, /private detail/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

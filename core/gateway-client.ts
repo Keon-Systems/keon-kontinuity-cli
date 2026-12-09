@@ -1156,6 +1156,9 @@ export class GatewayClient {
     if (envelope.decision.status === "denied") {
       throw new GatewayError(`gateway denied ${tool} (policy ${envelope.decision.policy_hash ?? "?"}: ${String(envelope.decision.reason_code ?? "denied")})`, { tool, detail: envelope });
     }
+    if (envelope.decision.status !== "approved") {
+      throw new GatewayContractError("Gateway returned an unrecognized decision status", { tool });
+    }
     return envelope;
   }
 

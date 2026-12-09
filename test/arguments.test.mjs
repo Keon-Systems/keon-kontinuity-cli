@@ -33,3 +33,14 @@ test('literal text and legacy project and gateway options pass parsing', () => {
     const r = run(...args); assert.doesNotMatch(r.stderr, /unknown option|requires a value|unknown command/);
   }
 });
+
+test('clean machine status stays informational while readiness fails closed', () => {
+  const status = run('--json', 'gateway', 'status');
+  assert.equal(status.status, 0);
+  assert.equal(JSON.parse(status.stdout).configured, false);
+  const check = run('--json', 'gateway', 'ready');
+  assert.equal(check.status, 5);
+  assert.equal(JSON.parse(check.stdout).ready, false);
+  assert.equal(JSON.parse(check.stdout).code, 'configuration');
+  assert.deepEqual(check.files, []);
+});

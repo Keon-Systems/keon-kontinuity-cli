@@ -44,7 +44,7 @@ import { runMcpServer } from "../core/mcp.ts";
 import { formatResync, resyncMirror } from "../core/resync.ts";
 
 
-import { GatewayClient, GatewayProfileError, GatewayUnsupportedError, loadGatewayConnection } from "../core/gateway-client.ts";
+import { GatewayClient, GatewayContractError, GatewayProfileError, GatewayRefusedError, GatewayUnsupportedError, loadGatewayConnection } from "../core/gateway-client.ts";
 import { gatewayStatus, loginGateway, logoutGateway } from "../core/gateway-enrollment.ts";
 
 import { loadConfig } from "../src/config.ts";
@@ -150,7 +150,7 @@ function parseArgs(argv: string[]): Args {
   const nested: Record<string, string[]> = {
     git: ["install-hooks", "prepare-commit-msg"], profiles: ["list", "migrate-preview"],
     project: ["help", "list", "show", "create", "bind-workspace", "grants", "rigor", "archive", "migrate"],
-    gateway: ["help", "login", "logout", "status", "tools", "briefing", "passport", "recall", "remember", "stage", "feedback", "proposals", "share", "supersede", "close", "project"],
+    gateway: ["help", "login", "logout", "status", "ready", "tools", "briefing", "passport", "recall", "remember", "stage", "feedback", "proposals", "share", "supersede", "close", "project"],
     schema: ["list", "propose", "approve", "retire"], prefs: ["list", "retire", "candidates", "accept", "reject"],
     outbox: ["flush", "retry", "drop"], feedback: ["applied", "not-applicable", "outcome"],
   };
@@ -1414,6 +1414,7 @@ const GATEWAY_HELP = `usage: kontinuity gateway <op> [args]  — Keon MCP Gatewa
                               There is no interactive key MINTING: the Gateway contract has no enrollment
                               primitive, so the credential comes from the Gateway operator/control plane.
   logout                      remove the stored credential and the config.json keys login wrote
+  ready [--project ID]        prove a live project-scoped read; use --json in scripts
   status                      endpoint, credential source, profile, store permissions — never the secret
   tools                       list the tools this gateway exposes (MCP tools/list)
   briefing                    briefing recall through keon.cortex.memory.recall.v1 (kind: briefing)
@@ -1467,12 +1468,12 @@ async function cmdGatewayLogin(a: Args): Promise<void> {
         `  credential   ${r.authKind} · ${identity}`,
         `  stored at    ${r.credentialPath} (user-only permissions; the secret is never written to config.json)`,
         ...(r.profileId ? [`  profile_id   ${r.profileId} (checked by the Gateway against this enrollment's AllowedProfiles)`] : [`  profile_id   (not set — the bearer token's claim is the context)`]),
-        `  verified     ${r.verified ? "yes — the Gateway accepted the credential read-only (tools/list + a profile-scoped search)" : "no (--no-verify)"}`,
+        `  verified     ${r.verified ? "yes — the Gateway accepted the credential read-only" : "no"}`,
         ...(r.verificationNote ? [`  note         ${r.verificationNote}`] : []),
         `  config.json  wrote ${r.configKeys.join(", ")}`,
         "",
         "Ordinary continuity commands on this machine now use the Gateway transport (no direct-Cortex fallback).",
-        "  check:   kontinuity gateway status",
+        "  check:   kontinuity gateway ready --project <project-id>",
         "  undo:    kontinuity gateway logout",
       ].join("\n"),
       r,
@@ -1523,6 +1524,44 @@ function cmdGatewayStatus(a: Args): void {
   if (s.configured && s.credentialSource === "none") process.exitCode = 5;
 }
 
+/** A bounded candidate search performs no recall delivery or write. */
+async function cmdGatewayReady(a: Args): Promise<void> {
+  let profileId: string | undefined;
+  function report(ready: boolean, code: string, message: string, exitCode: number) {
+    out(a, message, { ready, code, profile_id: profileId ?? null, message });
+    process.exitCode = exitCode;
+  }
+  if (a.rest.length !== 1 || a.gatewayProfile !== undefined) return report(false, "usage", "Use gateway ready [--project ID] [--json].", 2);
+  let connection;
+  try {
+    connection = loadGatewayConnection(loadConfig());
+  } catch {
+    return report(false, "configuration", "Check gateway status and enroll this machine with its assigned credential and profile.", 5);
+  }
+  if (!connection) return report(false, "configuration", "Run gateway login with the credential for this machine.", 5);
+  try {
+    profileId = gatewayProfileForRequest(connection.profileId, a.project);
+  } catch {
+    return report(false, "profile", "Check --project against the profile assigned to this machine in gateway status.", 5);
+  }
+  if (!profileId) return report(false, "profile", "Specify the intended project with --project or configure its Gateway profile.", 5);
+  try {
+    await new GatewayClient(connection).search("kontinuity gateway readiness", { limit: 1, profileId });
+  } catch (e) {
+    if (e instanceof GatewayRefusedError) {
+      if (e.retryable || (e.httpStatus !== undefined && e.httpStatus >= 500)) {
+        return report(false, "unavailable", "The Gateway read service is unavailable. Retry the check.", 1);
+      }
+      return report(false, "refused", "Gateway refused the read. Ask the administrator to check the credential and project read grant.", 1);
+    }
+    if (e instanceof GatewayContractError) {
+      return report(false, "response", "Gateway returned an invalid read response. Check the MCP endpoint and Gateway version.", 1);
+    }
+    return report(false, "gateway", "Read failed. Check the endpoint, connectivity, and Gateway authentication.", 1);
+  }
+  report(true, "read_ready", `Gateway accepted a read for ${profileId}.`, 0);
+}
+
 async function cmdGateway(a: Args): Promise<void> {
   if (a.rest.length === 0 || a.rest[0] === "help") return out(a, GATEWAY_HELP, { help: GATEWAY_HELP });
   // Enrollment runs BEFORE the connection is required: `login` is how a machine gets one, and
@@ -1530,6 +1569,7 @@ async function cmdGateway(a: Args): Promise<void> {
   if (a.rest[0] === "login") return await cmdGatewayLogin(a);
   if (a.rest[0] === "logout") return await cmdGatewayLogout(a);
   if (a.rest[0] === "status") return cmdGatewayStatus(a);
+  if (a.rest[0] === "ready") return await cmdGatewayReady(a);
   let client: GatewayClient;
   let endpoint: string;
   try {
@@ -1835,7 +1875,7 @@ Agent integration
   mcp | render | check | jit | capture | import | resync
   git | blame | feedback | hygiene | scorecard
   outbox | pause | resume | status
-  gateway <op>         help, login, logout, status, and memory operations
+  gateway <op>         help, login, logout, status, ready, and memory operations
   demo [--json]        try a synthetic handoff without credentials
 
 Use --as or CONTINUITY_RUNTIME for commands that act as an agent.
