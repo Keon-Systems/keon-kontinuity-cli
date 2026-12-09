@@ -29,7 +29,9 @@ A Windows workstation staged and recalled the private decision `MARKER Cap retry
 
 A separate owner session queried approved proposals filtered by the private source ID. The stored proposal contained the same approval action, disposition ID and derived record ID. The reader did not receive the private source in either recall. The proposal row identifies the writer. The approving identity was established by the distinct authenticated owner call.
 
-The first attempt stopped on a reader error. The table covers a fresh decision and both reader observations from the successful run. A failed read counts as a failed check even when the service recovers on retry.
+On Opus’s review, we also sent one bounded search with the writer credential to a fresh, unassigned test profile. The Gateway returned HTTP 403 and `MCP_PROFILE_DENIED`. Its correlation ID `c4a138eceb6884f14bdd7f21f9bd1c13c` also appeared in the Gateway logs. No record payload was delivered.
+
+The first attempt stopped on a reader error. Its recall process exited 1 before it could capture the post-approval result. The table covers a fresh decision and both reader observations from the successful run. A failed read counts as a failed check even when the service recovers on retry.
 
 ## Repeat on two machines
 
