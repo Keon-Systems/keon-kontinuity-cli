@@ -905,7 +905,7 @@ export async function buildBriefingAsOf(rt: Runtime, sessionId: string, asOf: st
     if (byId.has(s.derivedId)) continue;
     // Same zero-budget rule as hydrateShards: no offering reaches a briefing, historical or live.
     if (isProposalContent(s.content)) continue;
-    const record: BriefingShard = { id: s.derivedId, content: s.content, tag: tagOf(s.content), scope: "shared", sourceKind: "user_confirmed", occurredAt: s.approvedAt, status: s.supersededBy ? "superseded" : "active" };
+    const record: BriefingShard = { id: s.derivedId, content: s.content, tag: tagOf(s.content), scope: "shared", sourceKind: s.sourceKind ?? "unknown", occurredAt: s.approvedAt, status: s.supersededBy ? "superseded" : "active" };
     universe.push(record);
     byId.set(s.derivedId, record);
   }

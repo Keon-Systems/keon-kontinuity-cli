@@ -32,6 +32,7 @@ import { journalDelivery } from "./scorecard.ts";
 import { commitForApplied } from "./githooks.ts";
 import { describeError, GuardError, MAX_CONTENT_BYTES, oneLine } from "./guard.ts";
 import { formatPreWrite, preWriteCheck, share, writePrivate, type PreWriteReport } from "./memory.ts";
+import { requirePrivateStaging } from "./staging.ts";
 import { writePrivateDurable, type WriteOutcome } from "./outbox.ts";
 import { buildBriefing } from "./briefing.ts";
 import { tagged, type Runtime } from "./runtime.ts";
@@ -366,6 +367,7 @@ export async function callTool(rt: Runtime, sessionId: string, name: string, arg
         lines = await toolRemember(rt, sessionId, args);
         break;
       case "continuity_stage":
+        requirePrivateStaging();
         lines = await toolStage(rt, sessionId, args);
         break;
       case "continuity_pending":

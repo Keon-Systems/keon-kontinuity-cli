@@ -46,7 +46,7 @@ export const grant = {
 export type MemoryType = "claim" | "belief" | "lesson" | "fact" | "story" | "observation" | "decision" | "artifact_link";
 
 /** Kontinuity's provenance kinds — who turned this into a durable record. Bounded tokens (T-35 alphabet). */
-export type ProvenanceKind = "agent_inferred" | "user_said" | "user_confirmed" | "imported";
+export type ProvenanceKind = "system_generated" | "agent_inferred" | "user_said" | "user_confirmed" | "imported";
 
 /**
  * Cortex `CandidateProvenance` (ingress/models.py). `source` and `tenantId` are

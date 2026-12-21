@@ -318,7 +318,7 @@ async function writeSource(agent: CortexTransport, record: ProjectRecordFields):
     provenance: {
       source: "continuity/project-registry",
       agentId: agent.identity.actorId,
-      sourceKind: "user_confirmed",
+      sourceKind: "system_generated",
       sourceUri: `urn:continuity:project-registry:${record.projectId}:${record.revision}`,
       checkpointAt: record.updatedAt,
       extra: { captured_by: "continuity", continuity_version: "0.1" },

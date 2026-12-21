@@ -15,7 +15,7 @@ const endpoint = `http://127.0.0.1:${server.address().port}/mcp`;
 const runtimeUrl = new URL('../core/runtime.ts', import.meta.url).href;
 const cliPath = fileURLToPath(new URL('../dist/cli/continuity.js', import.meta.url));
 
-async function run({ requested, configured = 'proj_alpha', auth = 'api-key', cwdName = 'beta', gatewayUrl = endpoint, cli } = {}) {
+async function run({ requested, configured = 'proj_alpha', auth = 'api-key', cwdName = 'beta', gatewayUrl = endpoint, stateKey = false, tenant = "tnt_test", cli } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'gateway-scope-'));
   try {
     const cwd = join(root, cwdName);
@@ -30,11 +30,11 @@ async function run({ requested, configured = 'proj_alpha', auth = 'api-key', cwd
     writeFileSync(join(config, 'config.json'), JSON.stringify({ gatewayUrl, gatewayProfileId: configured, tenantId: 'tnt_test' }));
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(KEON_MCP_|CONTINUITY_|CORTEX_)/i.test(key)));
     Object.assign(env, { HOME: root, USERPROFILE: root, XDG_STATE_HOME: join(root, 'state') });
-    if (auth === 'api-key') Object.assign(env, { KEON_MCP_API_KEY: 'fixture', KEON_MCP_TENANT_ID: 'tnt_test', KEON_MCP_ACTOR_ID: 'agent_test' });
+    if (auth === 'api-key') Object.assign(env, { KEON_MCP_API_KEY: 'fixture', KEON_MCP_TENANT_ID: tenant, KEON_MCP_ACTOR_ID: 'agent_test' });
     else env.KEON_MCP_BEARER_TOKEN = 'fixture';
     const script = `import {createRuntime} from ${JSON.stringify(runtimeUrl)};
       try { const r = await createRuntime(${JSON.stringify({ cwd, profileId: requested })});
-        console.log(JSON.stringify({profileId:r.profileId,label:r.projectLabel,source:r.profileSource}));
+        console.log(JSON.stringify(${stateKey} ? r.cfg.tenantId : {profileId:r.profileId,label:r.projectLabel,source:r.profileSource}));
       } catch(e) { console.log(JSON.stringify({error:e.name,message:e.message})); }`;
     const result = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, cli ? [cliPath, ...cli] : ['--input-type=module', '-e', script], { env, cwd });
@@ -100,8 +100,10 @@ test('both Kontinuity names retain the existing Gateway scope for API keys and b
 
 test('inferred project describes the effective Gateway profile', async () => {
   assert.deepEqual(await run(), { profileId: 'proj_alpha', label: 'proj_alpha', source: 'gateway' });
-  assert.deepEqual(await run({ cwdName: 'alpha' }), { profileId: 'proj_alpha', label: 'alpha', source: 'cwd' });
-  assert.deepEqual(await run({ configured: '', auth: 'bearer' }), { profileId: 'proj_beta', label: 'beta', source: 'cwd' });
+  assert.deepEqual(await run({ cwdName: 'alpha' }), { profileId: 'proj_alpha', label: 'proj_alpha', source: 'gateway' });
+  const inferred = await run({ configured: '', auth: 'bearer' });
+  assert.match(inferred.profileId, /^proj_beta_[a-f0-9]{40}$/);
+  assert.equal(inferred.source, 'cwd');
 });
 
 test('ready performs only a bounded scoped search and never prints returned records or refusal details', async t => {
@@ -173,4 +175,13 @@ test('login records no verified timestamp when tools list succeeds but the scope
     assert.match(login.verificationNote, /gateway ready/);
     assert.doesNotMatch(login.verificationNote, /private detail/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('local Gateway state is scoped to tenant, identity and endpoint', async () => {
+  const first = await run({stateKey:true, auth:'api-key'});
+  assert.match(first, /^gw_key_[a-f0-9]{40}$/);
+  assert.equal(first, await run({stateKey:true, auth:'api-key'}));
+  assert.notEqual(first, await run({stateKey:true, auth:'api-key', tenant:'tnt_second'}));
+  assert.notEqual(first, await run({stateKey:true, auth:'bearer'}));
+  assert.notEqual(first, await run({stateKey:true, auth:'api-key', gatewayUrl:'https://example.org/mcp'}));
 });

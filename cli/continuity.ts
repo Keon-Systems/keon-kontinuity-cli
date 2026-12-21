@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CortexError, type ShardDetail } from "../src/cortex.ts";
 import { EXTRACTION_PROMPT, itemContent, parseItems, type ExtractedItem } from "../core/items.ts";
+import { requirePrivateStaging } from "../core/staging.ts";
 import { addPending, formatPreWrite, ownPending, preWriteCheck, sendBaton, share, supersede, writePrivate, type PreWriteReport } from "../core/memory.ts";
 import { addMilestone, milestoneContent } from "../core/milestone.ts";
 import { closureContent, isClosureCandidate } from "../core/close.ts";
@@ -546,6 +547,7 @@ async function stageItems(rt: Runtime, a: Args, sessionId: string, items: { cont
 }
 
 async function cmdStage(rt: Runtime, a: Args, sessionId: string) {
+  requirePrivateStaging();
   assertCaptureAllowed(rt.cfg.tenantId);
   const raw = a.file ? readFileSync(a.file, "utf8") : readFileSync(0, "utf8");
   const items = parseItems(raw);
@@ -594,6 +596,7 @@ async function cmdCapture(rt: Runtime, a: Args, sessionId: string) {
       label = "stdin";
     }
   }
+  requirePrivateStaging();
   assertCaptureAllowed(rt.cfg.tenantId); // honour pause: exit 6, nothing captured
   const messages = parseTranscript(raw);
   const done = rt.state.lastCapture?.sessionId === sid ? rt.state.lastCapture.count : 0;
@@ -811,7 +814,8 @@ async function cmdImport(rt: Runtime, a: Args, sessionId: string) {
       return die(`${path} does not parse as a ${a.from}: ${e instanceof Error ? e.message : e}`, 2);
     }
     if (messages.length === 0) return die(`no importable messages in ${path} (each needs text ≥ ${MIN_MESSAGE_CHARS} chars and a timestamp)`, 2);
-    assertCaptureAllowed(rt.cfg.tenantId);
+    requirePrivateStaging();
+  assertCaptureAllowed(rt.cfg.tenantId);
     const cap = messages.slice(0, IMPORT_MAX_MESSAGES);
     await stageItems(
       rt,
@@ -826,6 +830,7 @@ async function cmdImport(rt: Runtime, a: Args, sessionId: string) {
   const occurredAt = dateMatch ? new Date(dateMatch[1]).toISOString() : statSync(path).mtime.toISOString();
   const chunks = chunkDocument(raw).slice(0, 40);
   if (chunks.length === 0) die("nothing importable (need paragraphs ≥ 40 chars)", 2);
+  requirePrivateStaging();
   assertCaptureAllowed(rt.cfg.tenantId);
   await stageItems(
     rt,
@@ -855,6 +860,7 @@ async function cmdImportVendorMemory(rt: Runtime, a: Args, sessionId: string, pa
   }
   const statements = parseVendorMemory(raw);
   if (statements.length === 0) die(`no preference candidates in ${where} (each line or bullet ≥ ${MIN_MEMORY_CHARS} chars becomes one; headings, questions and short fragments are skipped)`, 2);
+  requirePrivateStaging();
   assertCaptureAllowed(rt.cfg.tenantId);
   const occurredAt = new Date().toISOString();
   const results = await importPreferenceCandidates(rt, statements, sessionId, occurredAt, `import:vendor-memory:${where}`);
