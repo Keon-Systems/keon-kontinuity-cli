@@ -58,7 +58,7 @@ export async function runHandoffDemo(): Promise<DemoResult> {
     agent: store.client(name), owner: store.client("owner", true), state: { version: 1, pending: [], shared: [] }, persist() {}, secretSource: "none",
   } as unknown as Runtime);
   const first = runtime("agent_a"), second = runtime("agent_b");
-  const id = await writePrivate(first, { content: DECISION, sourceKind: "agent_inferred", sessionId: "demo", entryRef: "stage", occurredAt: "2026-01-01T00:00:00.000Z", branch: "" });
+  const id = await writePrivate(first, { content: DECISION, sourceKind: "system_generated", sessionId: "demo", entryRef: "stage", occurredAt: "2026-01-01T00:00:00.000Z", branch: "" });
   addPending(first, id, DECISION, "demo");
   const before = await second.agent.search(DECISION);
   if (before.shards.length !== 0 || first.state.pending.length !== 1) throw new Error("demo privacy check failed");

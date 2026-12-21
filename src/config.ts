@@ -77,6 +77,10 @@ export function loadConfig(path: string = CONFIG_PATH): ContinuityConfig {
   if (existsSync(path)) {
     const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<Record<keyof ContinuityConfig, unknown>>
       & { passportTokenCap?: unknown };
+    if (raw.tenantId !== undefined && (typeof raw.tenantId !== "string" || !/^[A-Za-z0-9_.-]{1,128}$/.test(raw.tenantId))) {
+      throw new Error("Invalid tenantId in config.json");
+    }
+    if (raw.cortexUrl && !raw.tenantId) throw new Error("An explicit cortexUrl requires an explicit tenantId");
     for (const key of Object.keys(DEFAULTS) as (keyof ContinuityConfig)[]) {
       const value = raw[key];
       const expected = typeof DEFAULTS[key];

@@ -75,6 +75,13 @@ test('the built CLI is usable and requires explicit runtime identity', async () 
 
 test('a staged record stays private until the owner confirms it, then another machine can brief', async () => {
   const first = machine();
+  delete first.env.KONTINUITY_ALLOW_PRIVATE_STAGING;
+  const refused = await run(['--as', 'claude', '--project', 'proj_release', 'stage'], first,
+    JSON.stringify({ decisions: [{ text: 'Do not persist this candidate.', keywords: ['candidate'] }] }));
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr + refused.stdout, /KONTINUITY_ALLOW_PRIVATE_STAGING/);
+  assert.ok(![...fake.shards.values()].some(item => item.content.includes('Do not persist')));
+  first.env.KONTINUITY_ALLOW_PRIVATE_STAGING = '1';
   const second = machine();
   const claude = ['--as', 'claude', '--project', 'proj_release'];
   const codex = ['--as', 'codex', '--project', 'proj_release'];
@@ -98,4 +105,13 @@ test('a staged record stays private until the owner confirms it, then another ma
   const afterShare = await run([...codex, 'briefing'], second);
   assert.equal(afterShare.code, 0, afterShare.stderr);
   assert.match(afterShare.stdout, /Cap retry attempts at two/);
+});
+
+test('unrelated folders with the same name resolve to separate profiles', async () => {
+  const {resolveProfile} = await import('../dist/core/runtime.js');
+  const roots = [machine(), machine()].map(m => join(m.cwd, 'notes'));
+  for (const dir of roots) mkdirSync(dir);
+  const [a,b] = await Promise.all(roots.map(resolveProfile));
+  assert.notEqual(a.profileId, b.profileId);
+  assert.equal(a.profileId, (await resolveProfile(roots[0])).profileId);
 });

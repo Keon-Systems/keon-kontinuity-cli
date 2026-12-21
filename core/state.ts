@@ -39,6 +39,7 @@ export interface PendingItem {
 }
 
 export interface SharedItem {
+  sourceKind?: string;
   derivedId: string;
   sourceId: string;
   content: string;

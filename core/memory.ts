@@ -8,6 +8,7 @@
  *                   addressed to one role (handoff_to_role_id), shown to it once, never shared
  */
 
+import { requirePrivateStaging } from "./staging.ts";
 import { CortexError, type CurationKind, type MemoryType, type ProvenanceKind, type RememberInput } from "../src/cortex.ts";
 import { mintId } from "../src/ids.ts";
 import { noteMadeOn, withCaptureBranch } from "./blame.ts";
@@ -71,6 +72,7 @@ export interface WriteInput {
  * resolve the existing shard by exact content match.
  */
 export async function writePrivate(rt: Runtime, w: WriteInput): Promise<string> {
+  if (w.sourceKind === "agent_inferred" || w.sourceKind === "imported") requirePrivateStaging();
   assertWritable(w.content);
   w = await withCaptureBranch(w);
   const keep = (id: string) => {
@@ -188,7 +190,7 @@ export async function share(rt: Runtime, sourceId: string, content: string, reas
   if (!derivedId) throw new Error(`approval returned no derived_shard_id (status=${disp.status})`);
   // Attribution for "confirmed-from-it" accounting (deck Agents lens): the runtime whose
   // staged inference this was, since share runs AS that runtime (its role owns the source).
-  rt.state.shared.push({ derivedId, sourceId, content, approvedAt: new Date().toISOString(), runtime: rt.runtimeName, written: writeStamp(rt.runtimeName, sessionId ?? "") });
+  rt.state.shared.push({ derivedId, sourceId, sourceKind: source.provenance?.source_kind ?? "unknown", content, approvedAt: new Date().toISOString(), runtime: rt.runtimeName, written: writeStamp(rt.runtimeName, sessionId ?? "") });
   rt.state.pending = rt.state.pending.filter((p) => p.shardId !== sourceId);
   rt.persist();
   await refreshRenderedFiles(rt);
@@ -263,7 +265,7 @@ export async function supersede(rt: Runtime, oldDerivedId: string, sessionId: st
       s.written = writeStamp(rt.runtimeName, sessionId); // this row was just rewritten: stamp the editor
     }
   }
-  rt.state.shared.push({ derivedId, sourceId, content: newContent, approvedAt: occurredAt, written: writeStamp(rt.runtimeName, sessionId) });
+  rt.state.shared.push({ derivedId, sourceId, sourceKind: options.sourceKind ?? "user_confirmed", content: newContent, approvedAt: occurredAt, written: writeStamp(rt.runtimeName, sessionId) });
   rt.persist();
   await refreshRenderedFiles(rt);
   await dropBoardCacheForTask(rt, newContent, old?.content);

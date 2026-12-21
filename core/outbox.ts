@@ -24,6 +24,7 @@
  * they are guarded against credentials before they are queued.
  */
 
+import { requirePrivateStaging } from "./staging.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { renameReplacing } from "../src/atomic-file.ts";
@@ -314,6 +315,7 @@ function acknowledge(rt: Runtime, e: OutboxEntry, shardId: string): WriteOutcome
  * Returns `saved` only after Cortex acknowledged. Anything else is NOT saved.
  */
 export async function writePrivateDurable(rt: Runtime, w: WriteInput, opts: { pending: boolean }): Promise<WriteOutcome> {
+  if (w.sourceKind === "agent_inferred" || w.sourceKind === "imported") requirePrivateStaging();
   assertWritable(w.content);
   assertCaptureAllowed(rt.cfg.tenantId);
   // Freeze the capture origin into the entry: replays must be byte-identical (core/blame.ts).
@@ -362,6 +364,9 @@ export async function flushOutbox(rt: Runtime, opts: { limit?: number } = {}): P
   const waiting = listOutbox(tenantId).filter((e) => e.status !== "quarantined" && e.runtime === rt.runtimeName);
   const r: FlushResult = { attempted: 0, saved: 0, stillQueued: 0, indeterminate: 0, quarantined: 0 };
   if (waiting.length === 0) return r;
+  if (process.env.KONTINUITY_ALLOW_PRIVATE_STAGING !== "1") {
+    return { ...r, stillQueued: waiting.length, skipped: "Private staging disabled" };
+  }
   if (!(await rt.agent.healthy())) return { ...r, stillQueued: waiting.length - waiting.filter((e) => e.status === "indeterminate").length, indeterminate: waiting.filter((e) => e.status === "indeterminate").length, skipped: "Cortex unreachable" };
   for (const e of waiting.slice(0, opts.limit ?? 50)) {
     r.attempted += 1;

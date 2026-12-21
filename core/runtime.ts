@@ -7,11 +7,11 @@
 
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { CortexClient, grant, type CortexTransport, type Identity } from "../src/cortex.ts";
 import { loadConfig, loadSecret, type ContinuityConfig } from "../src/config.ts";
-import { assertId, slugify } from "../src/ids.ts";
+import { assertId, derivedId, slugify } from "../src/ids.ts";
 import { aliasFor, assertRegisteredProfileId, resolveProfileId } from "../src/profile-registry.ts";
 import { GatewayProfileError, loadGatewayConnection } from "./gateway-client.ts";
 import { GatewayCortexTransport } from "./gateway-transport.ts";
@@ -31,7 +31,7 @@ export interface AgentRuntimeName {
 /**
  * How the project profile was derived. `project-file` can travel with a repository;
  * `pin` is local to a checkout. Remote-derived IDs can change when remotes differ, and
- * folder names can collide. `explicit` = `--project`.
+ * folder-only profiles include a digest of the absolute project root. `explicit` = `--project`.
  */
 export type ProfileSource = "explicit" | "pin" | "project-file" | "remote" | "toplevel" | "cwd" | "gateway";
 
@@ -128,7 +128,9 @@ export async function resolveProfile(cwd: string): Promise<{ profileId: string; 
   }
   // Mint boundary: a derived project id must carry a registered kind before it can become
   // memory (docs/profile-naming.md §Enforcement) — this is where new ids are created.
-  return { profileId: resolveProfileId(assertRegisteredProfileId(`proj_${slugify(label)}`, "derived project profile")), label, source };
+  const base = `proj_${slugify(label)}`;
+  const projectId = source === "remote" ? base : derivedId(base, resolve(top || cwd));
+  return { profileId: resolveProfileId(assertRegisteredProfileId(projectId, "derived project profile")), label, source };
 }
 
 export interface CreateRuntimeOptions {
@@ -190,6 +192,12 @@ export async function createRuntime(opts: CreateRuntimeOptions): Promise<Runtime
   // never degrades into a silent direct-Cortex call. With no endpoint, the local path is unchanged.
   const gatewayConn = loadGatewayConnection(cfg);
   if (gatewayConn) {
+    // A local config can outlive many logins. Never replay a previous account's
+    // pending writes or briefing mirror under the newly selected credentials.
+    const auth = gatewayConn.auth;
+    cfg.tenantId = auth.kind === "api-key"
+      ? derivedId("gw_key", gatewayConn.endpoint, auth.tenantId, auth.actorId)
+      : derivedId("gw_session", gatewayConn.endpoint, auth.token);
     const gatewayProfile = gatewayProfileForRequest(gatewayConn.profileId, opts.profileId) ?? resolved.profileId;
     const sameProfile = resolveProfileId(gatewayProfile) === resolved.profileId;
     const actor = gatewayConn.auth.kind === "api-key" ? gatewayConn.auth.actorId : agentActor;

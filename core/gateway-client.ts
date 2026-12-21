@@ -63,6 +63,7 @@
  * and does not invent the rest.
  */
 
+import { requirePrivateStaging } from "./staging.ts";
 import { mintId } from "../src/ids.ts";
 import type { ContinuityConfig } from "../src/config.ts";
 import { loadGatewayCredential } from "../src/gateway-credentials.ts";
@@ -1210,6 +1211,7 @@ export class GatewayClient {
 
   /** stage → memory.write (G-4): an agent-inferred record, kept as the write receipt says. */
   async stage(input: GatewayWriteInput): Promise<GatewayWriteResult> {
+    requirePrivateStaging();
     return this.writeResult(await this.invoke(TOOL_NAMES.write, {
       content: input.content,
       ...(input.source !== undefined ? { source: input.source } : { source: "continuity/stage" }),

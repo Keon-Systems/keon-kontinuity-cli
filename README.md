@@ -23,7 +23,7 @@ git clone https://github.com/Keon-Systems/keon-kontinuity-cli.git
 cd keon-kontinuity-cli
 npm ci
 npm pack
-npm install --global ./keon-systems-kontinuity-cli-0.2.1.tgz
+npm install --global ./keon-systems-kontinuity-cli-0.2.2.tgz
 kontinuity --version
 kontinuity demo
 ~~~
@@ -51,7 +51,11 @@ Use the same project profile on each machine. The Gateway verifies which profile
 
 ## Share through the hosted Gateway
 
-With CLI v0.2.1, stage the decision from the writer’s enrollment. Copy the full `shard_id` returned by the first command. Once the user has reviewed the exact text and approved sharing it with project agents, replace `SOURCE_ID` with that ID in the second command.
+Private candidate storage is off by default. For a session where you want to retain guesses, captures or imports, set `KONTINUITY_ALLOW_PRIVATE_STAGING=1` in that process before staging. This allows durable private storage, including the retry queue. Dropping a pending item only dismisses review. Superseding preserves history. Neither operation erases content. The CLI trusts the caller's confirmation flag and reported origin. Neither proves that a human approved or authored the text.
+
+Unpinned folders without an origin now use their absolute path as part of the profile ID. To recover a known previous profile, specify its verified ID with `--project`. Gateway local state is separate per endpoint and enrolled tenant/actor or bearer session. Older local queues are left in place and are not automatically migrated. Hosted users should only receive Gateway credentials. Direct Cortex service secret holders and database administrators can access multiple tenants.
+
+With CLI v0.2.2, stage the decision from the writer’s enrollment. Copy the full `shard_id` returned by the first command. Once the user has reviewed the exact text and approved sharing it with project agents, replace `SOURCE_ID` with that ID in the second command.
 
 ~~~sh
 kontinuity --json gateway stage "Cap retry attempts at two."
