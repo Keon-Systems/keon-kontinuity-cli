@@ -4,7 +4,7 @@ Kontinuity carries confirmed project memory between coding agents and machines. 
 
 [![Claude Code on macOS, Codex on Windows, and Gemini CLI on Linux share one project memory. Owner approval makes a decision available to other agents. The handoff record traces its source, approval, and recall.](docs/images/kontinuity-shared-memory.webp)](docs/hosted-release-verification.md)
 
-This repository contains the standalone memory CLI and its client code. The Kontinuity Deck and memory services are distributed separately. [Kontinuity CLI overview](https://kontinuity.net/cli/)
+The standalone CLI includes Cortex Local for persistent SQLite storage. The Kontinuity Deck and hosted services are distributed separately. [Kontinuity CLI overview](https://kontinuity.net/cli/)
 
 The product is Kontinuity. The npm package is `@keon-systems/kontinuity-cli`. The primary executable is `kontinuity`. The previous executable remains available during migration.
 
@@ -23,7 +23,7 @@ git clone https://github.com/Keon-Systems/keon-kontinuity-cli.git
 cd keon-kontinuity-cli
 npm ci
 npm pack
-npm install --global ./keon-systems-kontinuity-cli-0.2.2.tgz
+npm install --global ./keon-systems-kontinuity-cli-0.3.0.tgz
 kontinuity --version
 kontinuity demo
 ~~~
@@ -31,6 +31,24 @@ kontinuity demo
 The demo runs in memory with two synthetic agents. It shows a private decision, a scripted confirmation, and the second agent reading the shared decision. It uses no credentials or hosted service. Use `kontinuity demo --json` for the structured result.
 
 If you already have a Kontinuity installation providing these commands, use `node dist/cli/continuity.js --help` from this checkout to try the standalone CLI alongside it.
+
+## Keep memory on this computer
+
+Run these commands from the same account. The example records a sample decision, stops the local service and reads it again as another agent. Replace the sample with a statement you want to keep.
+
+~~~sh
+kontinuity init
+kontinuity --as codex --project proj_first remember "Run the checkout tests before release." --user-confirmed
+kontinuity local stop
+kontinuity --as claude --project proj_first recall checkout
+kontinuity local status
+~~~
+
+On a fresh installation, `init` and `init local` do the same thing. Ordinary memory commands also start Cortex Local automatically. The service runs on a random port on `127.0.0.1` with a fresh credential each time it starts. Use `kontinuity local start` to start it explicitly. Use `kontinuity local stop` before upgrading. Stopping retains the SQLite database and its tenant ID in `~/.config/continuity/cli-local/`. Keep the directory private. Local storage relies on your operating system account and file permissions. It does not encrypt the database or sync it to another computer.
+
+This mode requires no cloud account, API key, Docker, or external database. If you send recalled text to an AI provider, that provider receives it under your agent's settings. Use one project ID for agents that should share confirmed memory and separate IDs for unrelated projects. Agents running under the same OS account can access its files.
+
+Existing configuration takes priority. Setup leaves `config.json`, Gateway credentials and direct Cortex secrets unchanged. It refuses to initialize a local store if they are present. Incomplete Gateway settings or a failed hosted connection do not trigger local setup. Check `kontinuity gateway status` to inspect your enrollment. Local records stay on this machine when you sign in to a Gateway.
 
 ## Connect to shared memory
 
@@ -55,7 +73,7 @@ Private candidate storage is off by default. For a session where you want to ret
 
 Unpinned folders without an origin now use their absolute path as part of the profile ID. To recover a known previous profile, specify its verified ID with `--project`. Gateway local state is separate per endpoint and enrolled tenant/actor or bearer session. Older local queues are left in place and are not automatically migrated. Hosted users should only receive Gateway credentials. Direct Cortex service secret holders and database administrators can access multiple tenants.
 
-With CLI v0.2.2, stage the decision from the writer’s enrollment. Copy the full `shard_id` returned by the first command. Once the user has reviewed the exact text and approved sharing it with project agents, replace `SOURCE_ID` with that ID in the second command.
+With CLI v0.3.0, stage the decision from the writer’s enrollment. Copy the full `shard_id` returned by the first command. Once the user has reviewed the exact text and approved sharing it with project agents, replace `SOURCE_ID` with that ID in the second command.
 
 ~~~sh
 kontinuity --json gateway stage "Cap retry attempts at two."
@@ -91,4 +109,4 @@ If you configure an MCP desktop client, launch `kontinuity --as YOUR_RUNTIME --p
 
 Run `npm ci` and `npm test`. The CLI has no third-party runtime dependencies.
 
-Licensed under [Apache 2.0](LICENSE).
+The CLI is licensed under [Apache 2.0](LICENSE). The bundled Cortex Local engine is source-available under [FSL-1.1-Apache-2.0](cortex-local/LICENSE-FSL-1.1-Apache-2.0). See [NOTICE](NOTICE) for the scope of each license.

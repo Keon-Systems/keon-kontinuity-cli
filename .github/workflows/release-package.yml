@@ -49,6 +49,6 @@ jobs:
         with:
           name: kontinuity-cli-release
           path: release
-      - name: Verify checksum, install CLI, and run the handoff demo
+      - name: Verify package contents, offline install, local engine and handoff demo
         shell: bash
         run: npm run verify:release -- release/*.tgz release/SHA256SUMS

@@ -588,6 +588,7 @@ export class CortexClient implements CortexTransport {
       let text: string;
       try {
         res = await fetch(`${this.conn.baseUrl}${path}`, {
+          redirect: "error",
           method,
           headers: { ...this.baseHeaders(), ...(opts.headers ?? {}) },
           body: opts.body === undefined ? undefined : JSON.stringify(opts.body),

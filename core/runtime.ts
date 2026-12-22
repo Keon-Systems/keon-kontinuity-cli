@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { CortexClient, grant, type CortexTransport, type Identity } from "../src/cortex.ts";
+import { localMemory, useLocalDefault } from "./local.ts";
 import { loadConfig, loadSecret, type ContinuityConfig } from "../src/config.ts";
 import { assertId, derivedId, slugify } from "../src/ids.ts";
 import { aliasFor, assertRegisteredProfileId, resolveProfileId } from "../src/profile-registry.ts";
@@ -228,7 +229,12 @@ export async function createRuntime(opts: CreateRuntimeOptions): Promise<Runtime
     };
   }
 
-  const { secret, source } = loadSecret(cfg);
+  const local = useLocalDefault() ? await localMemory("start") : undefined;
+  if (local?.url && local.tenantId) {
+    cfg.cortexUrl = local.url;
+    cfg.tenantId = local.tenantId;
+  }
+  const { secret, source } = local?.secret ? { secret: local.secret, source: "managed-local" } : loadSecret(cfg);
   const { profileId, label } = resolved;
 
   const agentId: Identity = {
