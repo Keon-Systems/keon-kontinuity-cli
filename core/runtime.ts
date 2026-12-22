@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { CortexClient, grant, type CortexTransport, type Identity } from "../src/cortex.ts";
 import { localMemory, useLocalDefault } from "./local.ts";
+import { getContext, selectedContextName, type NamedContext } from "./contexts.ts";
 import { loadConfig, loadSecret, type ContinuityConfig } from "../src/config.ts";
 import { assertId, derivedId, slugify } from "../src/ids.ts";
 import { aliasFor, assertRegisteredProfileId, resolveProfileId } from "../src/profile-registry.ts";
@@ -38,6 +39,7 @@ export type ProfileSource = "explicit" | "pin" | "project-file" | "remote" | "to
 
 export interface Runtime {
   cfg: ContinuityConfig;
+  context?: NamedContext;
   /** e.g. "pi", "claude" — used in role/actor ids and provenance URNs. */
   runtimeName: string;
   profileId: string;
@@ -140,6 +142,9 @@ export interface CreateRuntimeOptions {
   runtimeName?: string;
   /** Override the project profile (e.g. `--project foo`). */
   profileId?: string;
+  contextName?: string;
+  /** Diagnostics may inspect an existing runtime but must not start a managed server. */
+  noLocalAutostart?: boolean;
 }
 
 /** Cortex role id for a runtime name: pi keeps the configured default; anything else is role_<name>. */
@@ -176,9 +181,12 @@ export function gatewayProfileForRequest(configured?: string, requested?: string
 
 export async function createRuntime(opts: CreateRuntimeOptions): Promise<Runtime> {
   const cfg = loadConfig();
+  const name = selectedContextName(opts.contextName);
+  const context = name === undefined ? undefined : getContext(name, cfg);
   const runtimeName = normalizeRuntimeName(opts.runtimeName);
-  const resolved: { profileId: string; label: string; source: ProfileSource } = opts.profileId
-    ? { profileId: resolveProfileId(assertId(opts.profileId, "profileId")), label: projectProfileLabel(opts.profileId), source: "explicit" }
+  const requested = opts.profileId ?? context?.profileId;
+  const resolved: { profileId: string; label: string; source: ProfileSource } = requested !== undefined
+    ? { profileId: resolveProfileId(assertId(requested, "profileId")), label: projectProfileLabel(requested), source: "explicit" }
     : await resolveProfile(opts.cwd);
   const generationRaw = process.env.CONTINUITY_GENERATION?.trim();
   const generation = generationRaw ? assertId(generationRaw, "CONTINUITY_GENERATION") : undefined;
@@ -192,6 +200,7 @@ export async function createRuntime(opts: CreateRuntimeOptions): Promise<Runtime
   // ON: `loadGatewayConnection` fails closed when the credential is missing or malformed, so this
   // never degrades into a silent direct-Cortex call. With no endpoint, the local path is unchanged.
   const gatewayConn = loadGatewayConnection(cfg);
+  if (gatewayConn && context) throw new Error("Named direct Cortex contexts cannot override Gateway enrollment. Nothing was sent.");
   if (gatewayConn) {
     // A local config can outlive many logins. Never replay a previous account's
     // pending writes or briefing mirror under the newly selected credentials.
@@ -229,12 +238,18 @@ export async function createRuntime(opts: CreateRuntimeOptions): Promise<Runtime
     };
   }
 
-  const local = useLocalDefault() ? await localMemory("start") : undefined;
-  if (local?.url && local.tenantId) {
+  let local: Awaited<ReturnType<typeof localMemory>> | undefined;
+  if (context) {
+    cfg.cortexUrl = context.endpoint;
+    cfg.tenantId = context.tenantId;
+    cfg.secretFile = context.secretFile ?? cfg.secretFile;
+  } else if (useLocalDefault()) {
+    local = await localMemory(opts.noLocalAutostart ? "status" : "start");
+    if (!local.running || !local.url || !local.tenantId || !local.secret) throw new Error("Cortex Local is stopped. Run kontinuity local start and retry.");
     cfg.cortexUrl = local.url;
     cfg.tenantId = local.tenantId;
   }
-  const { secret, source } = local?.secret ? { secret: local.secret, source: "managed-local" } : loadSecret(cfg);
+  const { secret, source } = local?.secret ? { secret: local.secret, source: "managed-local" } : loadSecret(cfg, context?.secretFile !== undefined);
   const { profileId, label } = resolved;
 
   const agentId: Identity = {
@@ -255,6 +270,7 @@ export async function createRuntime(opts: CreateRuntimeOptions): Promise<Runtime
 
   return {
     cfg,
+    ...(context ? { context } : {}),
     runtimeName,
     profileId,
     projectLabel: label,

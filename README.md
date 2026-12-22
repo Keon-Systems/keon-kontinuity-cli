@@ -12,7 +12,7 @@ The product is Kontinuity. The npm package is `@keon-systems/kontinuity-cli`. Th
 
 Use Node.js 22.18 or newer on Linux, macOS, or Windows.
 
-Download the latest tarball and its SHA-256 checksum from [GitHub Releases](https://github.com/Keon-Systems/keon-kontinuity-cli/releases/latest), or build from source below. The [hosted handoff verification](docs/hosted-release-verification.md) records the reader, writer, and owner check.
+Install the released package with `npm install --global @keon-systems/kontinuity-cli`, download the tarball and its checksum from [GitHub Releases](https://github.com/Keon-Systems/keon-kontinuity-cli/releases/latest), or build from source below. The [hosted handoff verification](docs/hosted-release-verification.md) records the reader, writer, and owner check.
 
 ### Build from source
 
@@ -23,7 +23,7 @@ git clone https://github.com/Keon-Systems/keon-kontinuity-cli.git
 cd keon-kontinuity-cli
 npm ci
 npm pack
-npm install --global ./keon-systems-kontinuity-cli-0.3.0.tgz
+npm install --global ./keon-systems-kontinuity-cli-0.4.0.tgz
 kontinuity --version
 kontinuity demo
 ~~~
@@ -49,6 +49,22 @@ On a fresh installation, `init` and `init local` do the same thing. Ordinary mem
 This mode requires no cloud account, API key, Docker, or external database. If you send recalled text to an AI provider, that provider receives it under your agent's settings. Use one project ID for agents that should share confirmed memory and separate IDs for unrelated projects. Agents running under the same OS account can access its files.
 
 Existing configuration takes priority. Setup leaves `config.json`, Gateway credentials and direct Cortex secrets unchanged. It refuses to initialize a local store if they are present. Incomplete Gateway settings or a failed hosted connection do not trigger local setup. Check `kontinuity gateway status` to inspect your enrollment. Local records stay on this machine when you sign in to a Gateway.
+
+## Switch between direct Cortex contexts
+
+Save a tenant, workspace profile and optional checkout once, then select the name on each command. These settings are shared with the full Kontinuity CLI on the same machine.
+
+~~~sh
+kontinuity context add work --tenant tnt_work --project proj_work --repo /path/to/checkout
+kontinuity context list
+kontinuity --context work context current
+kontinuity --as pi --context work doctor
+kontinuity --as pi --context work task board
+~~~
+
+`doctor` checks an authenticated read without starting a service or printing memory. `--project` overrides the saved profile for a command. You can also set `CONTINUITY_CONTEXT` in your shell; an explicit `--context` wins. An alternate `--endpoint` must have its own `--secret-file` path and a distinct tenant ID. Contexts do not override Gateway enrollment or start a bundled Cortex instance for the selected endpoint.
+
+The standalone `task board` command is read-only. Claiming, completing, and spawning task workers remain features of the full Kontinuity CLI.
 
 ## Connect to shared memory
 

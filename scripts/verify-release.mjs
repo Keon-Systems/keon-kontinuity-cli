@@ -17,7 +17,7 @@ const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 const scratch = mkdtempSync(join(tmpdir(), 'continuity-release-'));
 const home = join(scratch, 'home');
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-  !/^(KONTINUITY_|CONTINUITY_|CORTEX_|KEON_MCP_)/i.test(key)));
+  !/^(KONTINUITY_|CONTINUITY_|CORTEX_|KEON_MCP_)/i.test(key) && !/^npm_config_allow_scripts$/i.test(key)));
 Object.assign(env, {
   HOME: home, USERPROFILE: home, XDG_STATE_HOME: join(home, 'state'),
   XDG_CONFIG_HOME: join(home, 'config'), XDG_DATA_HOME: join(home, 'data'),
@@ -73,8 +73,12 @@ try {
       'version:alias': 'continuity --version',
       'demo:installed': 'kontinuity demo --json',
       'profiles:installed': 'kontinuity profiles list --json',
+      'context:add': 'kontinuity context add release-test --tenant tnt_release --project proj_release',
+      'context:current': 'kontinuity --context release-test context current --json',
       'local:init': 'kontinuity init local',
       'local:status': 'kontinuity local status --json',
+      'local:doctor': 'kontinuity --as codex --project proj_test doctor --json',
+      'local:board': 'kontinuity --as codex --project proj_test task board --json',
       'local:write': 'kontinuity --as codex --project proj_test remember "Run the checkout tests before release." --user-confirmed',
       'local:read': 'kontinuity --as claude --project proj_test recall checkout',
       'local:start': 'kontinuity local start',
@@ -91,12 +95,16 @@ try {
   const alias = profiles.aliases.find(({ canonical }) => canonical === 'proj_kontinuity');
   assert.deepEqual(alias?.legacy, ['proj_continuity']);
   assert.equal(alias?.writesTo, 'proj_continuity');
+  run(['run', '--silent', 'context:add']);
+  assert.equal(JSON.parse(run(['run', '--silent', 'context:current'])).tenantId, 'tnt_release');
   const demo = JSON.parse(run(['run', '--silent', 'demo:installed']));
   assert.equal(demo.synthetic, true);
   assert.deepEqual(demo.steps.map((step) => step.action), ['stage', 'private_read', 'confirm_share', 'shared_read']);
   try {
     run(['run', '--silent', 'local:init']);
     assert.equal(JSON.parse(run(['run', '--silent', 'local:status'])).running, true);
+    assert.equal(JSON.parse(run(['run', '--silent', 'local:doctor'])).ready, true);
+    assert.deepEqual(JSON.parse(run(['run', '--silent', 'local:board'])).tasks, []);
     run(['run', '--silent', 'local:write']);
     run(['run', '--silent', 'local:stop']);
     run(['run', '--silent', 'local:start']);

@@ -40,7 +40,7 @@
  */
 
 import { isDeepStrictEqual } from "node:util";
-import { grant, type SearchShard, type SearchResult } from "../src/cortex.ts";
+import { CortexClient, grant, type SearchShard, type SearchResult } from "../src/cortex.ts";
 import { IngestRefusal } from "../shared/ingest.ts";
 import { isUniqueKeyConflict, share, supersede, writePrivate } from "./memory.ts";
 import { boardReadKey, invalidateBoardReads, readCachedBoard } from "./board-read-cache.ts";
@@ -514,9 +514,21 @@ export async function loadBoard(rt: Runtime, _sessionId: string): Promise<Board>
     // History grew past the cap; continue only through the highest seen id + PROBE_GAP.
     while (lo <= maxSeen + PROBE_GAP && lo <= MAX_TASK_N) await Promise.all(plan(1).map(scan));
   }
+  return assembleBoard(rt, found.values(), truncated);
+}
+
+/** The standalone command is a viewer, not a claim or launch path. */
+export async function displayBoard(rt: Runtime, sessionId: string): Promise<Board> {
+  if (!(rt.agent instanceof CortexClient)) throw new BoardError("Task board listing requires direct Cortex; the Gateway has no board-list operation.");
+  const shared = rt.agent.as({ ...rt.agent.identity, grants: [grant.profileShared(rt.profileId)] });
+  const current = await shared.currentSharedTaskRecords();
+  return current === undefined ? loadBoard(rt, sessionId) : assembleBoard(rt, current, false);
+}
+
+async function assembleBoard(rt: Runtime, records: Iterable<SearchShard>, truncated: boolean): Promise<Board> {
   const tasks = new Map<number, Task>();
   const seenAt = new Map<number, string>();
-  for (const s of found.values()) {
+  for (const s of records) {
     if (s.status === "superseded" || s.status === "archived") continue;
     if (s.provenance?.extra?.scope_class === "role_private") continue;
     const t = parseTask(s.content, s.shard_id);
