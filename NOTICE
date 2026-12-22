@@ -1,5 +1,12 @@
 Kontinuity CLI
 Copyright 2026 Keon Systems
 
-This standalone CLI includes source adapted from Keon Kontinuity.
-It is distributed under the Apache License, Version 2.0.
+The CLI is distributed under the Apache License, Version 2.0 (see LICENSE).
+
+Cortex Local
+Copyright 2025-2026 Keon Systems LLC
+
+The bundled Cortex Local engine in cortex-local/ and dist/cortex-local/
+is distributed under the Functional Source License, Version 1.1, Apache
+2.0 Future License. See cortex-local/LICENSE-FSL-1.1-Apache-2.0 for the
+full terms, including permitted use and the future license grant.

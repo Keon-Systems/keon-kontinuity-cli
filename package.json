@@ -1,9 +1,9 @@
 {
   "name": "@keon-systems/kontinuity-cli",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Kontinuity shared project memory CLI for coding agents",
   "type": "module",
-  "license": "Apache-2.0",
+  "license": "SEE LICENSE IN NOTICE",
   "homepage": "https://kontinuity.net/cli/",
   "repository": {
     "type": "git",
@@ -17,7 +17,16 @@
     "continuity": "dist/cli/continuity.js"
   },
   "files": [
-    "dist",
+    "dist/cli/*.js",
+    "dist/core/*.js",
+    "dist/src/*.js",
+    "dist/shared/*.js",
+    "dist/cortex-local/edition.js",
+    "dist/cortex-local/scope.js",
+    "dist/cortex-local/server.js",
+    "dist/cortex-local/store.js",
+    "dist/cortex-local/text-match.js",
+    "cortex-local/LICENSE-FSL-1.1-Apache-2.0",
     "README.md",
     "LICENSE",
     "NOTICE"

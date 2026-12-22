@@ -7,11 +7,20 @@
     "rewriteRelativeImportExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "skipLibCheck": true,
     "rootDir": ".",
     "outDir": "dist",
-    "noEmitOnError": true
+    "noEmitOnError": true,
+    "removeComments": true
   },
-  "include": ["cli/**/*.ts", "core/**/*.ts", "src/**/*.ts", "shared/**/*.ts"]
+  "include": [
+    "cli/**/*.ts",
+    "core/**/*.ts",
+    "src/**/*.ts",
+    "shared/**/*.ts",
+    "cortex-local/server.ts"
+  ]
 }
