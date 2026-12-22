@@ -17,7 +17,7 @@ const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 const scratch = mkdtempSync(join(tmpdir(), 'continuity-release-'));
 const home = join(scratch, 'home');
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-  !/^(KONTINUITY_|CONTINUITY_|CORTEX_|KEON_MCP_)/i.test(key)));
+  !/^(KONTINUITY_|CONTINUITY_|CORTEX_|KEON_MCP_)/i.test(key) && !/^npm_config_allow_scripts$/i.test(key)));
 Object.assign(env, {
   HOME: home, USERPROFILE: home, XDG_STATE_HOME: join(home, 'state'),
   XDG_CONFIG_HOME: join(home, 'config'), XDG_DATA_HOME: join(home, 'data'),
