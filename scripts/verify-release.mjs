@@ -42,6 +42,8 @@ function verifyInstalledFiles(root) {
     const relative = path.slice(root.length + 1).replaceAll('\\', '/');
     assert(expected.delete(relative), `Unexpected package file: ${relative}`);
     const source = readFileSync(path, 'utf8');
+    // Reject old scoring modules even when bundled into a different entry point.
+    assert.doesNotMatch(source, /gravity-local(?:-params)?\/|computeGravity|gravityForShard|DEFAULT_GRAVITY_PARAMS|decay_reinforcement/i, relative);
     assert.doesNotMatch(source, /github\.com\/Keon-Systems\/(?!keon-kontinuity-cli\b)/i, relative);
     if (relative.startsWith('dist/cortex-local/')) {
       // Only the existing response fields are allowed. Local search has its own contract.

@@ -146,15 +146,19 @@ function parseArgs(argv: string[]): Args {
     a.cmd = positional[0];
     a.rest = positional.slice(1);
   }
-  const commands = new Set("help prompt git profiles project gateway briefing passport render recall check jit remember milestone stage capture share drop supersede close handoff pending shared resync review import evidence blame schema add later due northstar snooze done prefer prefs feedback hygiene outbox scorecard pause resume mcp status demo".split(" "));
+  const commands = new Set("help prompt init local git profiles project gateway briefing passport render recall check jit remember milestone stage capture share drop supersede close handoff pending shared resync review import evidence blame schema add later due northstar snooze done prefer prefs feedback hygiene outbox scorecard pause resume mcp status demo".split(" "));
   if (!commands.has(a.cmd)) throw new Error(`unknown command "${a.cmd}"`);
   const nested: Record<string, string[]> = {
+    init: ["local"], local: ["start", "status", "stop"],
     git: ["install-hooks", "prepare-commit-msg"], profiles: ["list", "migrate-preview"],
     project: ["help", "list", "show", "create", "bind-workspace", "grants", "rigor", "archive", "migrate"],
     gateway: ["help", "login", "logout", "status", "ready", "tools", "briefing", "passport", "recall", "remember", "stage", "feedback", "proposals", "share", "supersede", "close", "project"],
     schema: ["list", "propose", "approve", "retire"], prefs: ["list", "retire", "candidates", "accept", "reject"],
     outbox: ["flush", "retry", "drop"], feedback: ["applied", "not-applicable", "outcome"],
   };
+  if ((a.cmd === "init" || a.cmd === "local") && argv.some(t => t.startsWith("-") && !["--json", "--help", "-h", "--version", "-v"].includes(t))) {
+    throw new Error("Local setup accepts only --json. Use gateway login for hosted settings.");
+  }
   const sub = a.rest[0];
   if (nested[a.cmd] && sub && !nested[a.cmd].includes(sub)) throw new Error(`unknown ${a.cmd} subcommand "${sub}"`);
   if (a.cmd === "gateway" && sub === "project" && a.rest[1] && !nested.project.includes(a.rest[1])) throw new Error(`unknown project subcommand "${a.rest[1]}"`);
@@ -1864,6 +1868,11 @@ async function cmdProject(rt: Runtime, a: Args, transportOverride?: ProjectRecor
 
 const HELP = `kontinuity [--as <runtime>] [--project <profile>] [--session <id>] [--json] <command>
 
+Local setup
+  init [local]         start persistent local memory on an unconfigured machine
+  local start | status | stop
+                       manage the loopback service without deleting memories
+
 Shared memory
   briefing [--ids | --as-of DATE | --clipboard]
   recall <query…>
@@ -1902,6 +1911,22 @@ async function main() {
     return process.stdout.write(`${help}\n`);
   }
   if (a.cmd === "help") return process.stdout.write(`${HELP}\n`);
+  if (a.cmd === "init" || a.cmd === "local") {
+    const action = a.cmd === "init" ? "start" : a.rest[0];
+    if (a.rest.length > 1 || !["start", "status", "stop"].includes(action)) return die("usage: kontinuity init [local] | local start|status|stop", 2);
+    try {
+      const { localMemory } = await import("../core/local.ts");
+      const { running, dbPath, url } = await localMemory(action as "start" | "status" | "stop");
+      const summary = running ? "Local memory running on " + url : "Local memory stopped";
+      const next = 'kontinuity --as codex --project proj_first remember "Run the checkout tests before release." --user-confirmed';
+      return out(a, [summary, "Database: " + dbPath, ...(a.cmd === "init" ? [
+        "Store only text you have approved. Try this example, then read it as another agent:",
+        "  " + next, "  kontinuity --as claude --project proj_first recall checkout",
+        "Use the same --project on this machine. Stop with kontinuity local stop.",
+        "For a hosted account, use kontinuity gateway login with your assigned credential."
+      ] : [])].join("\n"), { running, dbPath, url });
+    } catch (error) { return die(errText(error), 5); }
+  }
   if (a.cmd === "prompt") return process.stdout.write(`${EXTRACTION_PROMPT}\n`);
   if (a.cmd === "demo") {
     if (a.rest.length) return die("usage: kontinuity demo [--json]", 2);
