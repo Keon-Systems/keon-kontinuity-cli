@@ -638,6 +638,39 @@ export class CortexClient implements CortexTransport {
     }
   }
 
+  /** Read a complete, shared-only board when Cortex advertises that contract. */
+  async currentSharedTaskRecords(): Promise<SearchShard[] | undefined> {
+    const health = await this.health();
+    if (health.ok !== true) throw new Error("Cortex health failed; the task board was not read.");
+    if (!Array.isArray(health.features) || !health.features.includes("tasks_board")) return undefined;
+    const profile = this.identity.profileId;
+    const rows = new Map<string, SearchShard>();
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    const limit = 500;
+    for (let page = 0; page < 64; page++) {
+      const query = new URLSearchParams({ scope: grant.profileShared(profile), limit: String(limit) });
+      if (cursor !== null) query.set("cursor", cursor);
+      const response: { items?: unknown; next_cursor?: unknown } | undefined = await this.request("GET", `/v1/tasks?${query}`);
+      if (!response || !Array.isArray(response.items) || response.items.length > limit) throw new Error("Invalid Cortex task board response; no partial board was returned.");
+      for (const item of response.items) {
+        if (!item || item.profile_id !== profile || item.scope !== "profile_shared" || item.status !== "active"
+            || typeof item.shard_id !== "string" || typeof item.content !== "string" || typeof item.created_at !== "string") {
+          throw new Error("Invalid or differently scoped Cortex task record; no partial board was returned.");
+        }
+        rows.set(item.shard_id, { shard_id: item.shard_id, content: item.content, memory_type: "episodic", status: item.status,
+          created_at: item.created_at, provenance: { checkpoint_at: item.checkpoint_at, extra: { scope_class: "profile_shared" } } });
+      }
+      if (response.next_cursor === null) return [...rows.values()];
+      if (typeof response.next_cursor !== "string" || !response.next_cursor || !response.items.length || seen.has(response.next_cursor)) {
+        throw new Error("Invalid Cortex task cursor; no partial board was returned.");
+      }
+      cursor = response.next_cursor;
+      seen.add(cursor);
+    }
+    throw new Error("Cortex task board page limit exceeded; no partial board was returned.");
+  }
+
   // ----- §4.1 remember -----
 
   async remember(input: RememberInput): Promise<RememberResult> {

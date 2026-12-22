@@ -104,12 +104,12 @@ export function loadConfig(path: string = CONFIG_PATH): ContinuityConfig {
  * convenience), then the secret file. Returns the secret and *where* it came
  * from so callers can report the source without ever printing the value.
  */
-export function loadSecret(cfg: ContinuityConfig): { secret: string; source: string } {
-  const fromEnv = process.env.CORTEX_GATEWAY_SERVICE_SECRET;
+export function loadSecret(cfg: ContinuityConfig, fileOnly = false): { secret: string; source: string } {
+  const fromEnv = fileOnly ? undefined : process.env.CORTEX_GATEWAY_SERVICE_SECRET;
   if (fromEnv && fromEnv.trim().length > 0) return { secret: fromEnv.trim(), source: "env" };
   if (!existsSync(cfg.secretFile)) {
     throw new Error(
-      `No Cortex secret: set CORTEX_GATEWAY_SERVICE_SECRET or create ${cfg.secretFile} ` +
+      `No Cortex secret: ${fileOnly ? "create" : "set CORTEX_GATEWAY_SERVICE_SECRET or create"} ${cfg.secretFile} ` +
         `(one line, the value of CORTEX_GATEWAY_SERVICE_SECRET the Cortex service was started with).`,
     );
   }

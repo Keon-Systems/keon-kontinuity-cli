@@ -1,6 +1,6 @@
 {
   "name": "@keon-systems/kontinuity-cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Kontinuity shared project memory CLI for coding agents",
   "type": "module",
   "license": "SEE LICENSE IN NOTICE",

@@ -50,10 +50,15 @@ import { gatewayStatus, loginGateway, logoutGateway } from "../core/gateway-enro
 
 import { loadConfig } from "../src/config.ts";
 import { packageVersion } from "../shared/package-version.ts";
+import { getContext, listContexts, saveContext, selectedContextName, type NamedContext } from "../core/contexts.ts";
+import { displayBoard, formatBoard } from "../core/board.ts";
 
 interface Args {
   as?: string;
   project?: string;
+  context?: string;
+  repo?: string;
+  secretFile?: string;
   session?: string;
   to?: string;
   json: boolean;
@@ -96,7 +101,7 @@ function parseArgs(argv: string[]): Args {
   const positional: string[] = [];
   let literal = false;
   let usedProjectOption = false;
-  const valueFlags = new Set("--as --project --session --to --file --fields --pii --desc --scope --evidence --from --path --cmd --hook --days --endpoint --tenant --actor --profile --api-key --as-of".split(" "));
+  const valueFlags = new Set("--as --project --context --repo --secret-file --session --to --file --fields --pii --desc --scope --evidence --from --path --cmd --hook --days --endpoint --tenant --actor --profile --api-key --as-of".split(" "));
   const projectValues = new Set("--title --slug --workspace --rigor --provenance --expected-revision --grant".split(" "));
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
@@ -107,6 +112,9 @@ function parseArgs(argv: string[]): Args {
     if (t === "--adopt") { usedProjectOption = true; positional.push(t); continue; }
     if (t === "--as") a.as = argv[++i];
     else if (t === "--project") a.project = argv[++i];
+    else if (t === "--context") a.context = argv[++i];
+    else if (t === "--repo") a.repo = argv[++i];
+    else if (t === "--secret-file") a.secretFile = argv[++i];
     else if (t === "--session") a.session = argv[++i];
     else if (t === "--to") a.to = argv[++i];
     else if (t === "--file") a.file = argv[++i];
@@ -146,10 +154,11 @@ function parseArgs(argv: string[]): Args {
     a.cmd = positional[0];
     a.rest = positional.slice(1);
   }
-  const commands = new Set("help prompt init local git profiles project gateway briefing passport render recall check jit remember milestone stage capture share drop supersede close handoff pending shared resync review import evidence blame schema add later due northstar snooze done prefer prefs feedback hygiene outbox scorecard pause resume mcp status demo".split(" "));
+  const commands = new Set("help prompt init local context doctor task git profiles project gateway briefing passport render recall check jit remember milestone stage capture share drop supersede close handoff pending shared resync review import evidence blame schema add later due northstar snooze done prefer prefs feedback hygiene outbox scorecard pause resume mcp status demo".split(" "));
   if (!commands.has(a.cmd)) throw new Error(`unknown command "${a.cmd}"`);
   const nested: Record<string, string[]> = {
     init: ["local"], local: ["start", "status", "stop"],
+    context: ["list", "current", "show", "add"], task: ["board"],
     git: ["install-hooks", "prepare-commit-msg"], profiles: ["list", "migrate-preview"],
     project: ["help", "list", "show", "create", "bind-workspace", "grants", "rigor", "archive", "migrate"],
     gateway: ["help", "login", "logout", "status", "ready", "tools", "briefing", "passport", "recall", "remember", "stage", "feedback", "proposals", "share", "supersede", "close", "project"],
@@ -160,6 +169,12 @@ function parseArgs(argv: string[]): Args {
     throw new Error("Local setup accepts only --json. Use gateway login for hosted settings.");
   }
   const sub = a.rest[0];
+  const addingContext = a.cmd === "context" && sub === "add";
+  if (!addingContext && (a.repo !== undefined || a.secretFile !== undefined)) throw new Error("--repo and --secret-file require context add");
+  if (a.cmd !== "gateway" && !addingContext && (a.tenant !== undefined || a.endpoint !== undefined)) throw new Error("Use context add to save a Cortex tenant or endpoint, then select it with --context.");
+  if (a.context && ["gateway", "git", "profiles"].includes(a.cmd)) throw new Error(`--context does not apply to ${a.cmd}; this command does not use a direct Cortex context.`);
+  if (a.cmd === "task" && sub && sub !== "board") throw new Error("The standalone CLI only supports task board. Use the full Kontinuity CLI to claim, finish or spawn workers.");
+  if ((a.cmd === "task" && a.rest.length > 1) || (a.cmd === "doctor" && a.rest.length)) throw new Error(`Unexpected positional arguments to ${a.cmd}.`);
   if (nested[a.cmd] && sub && !nested[a.cmd].includes(sub)) throw new Error(`unknown ${a.cmd} subcommand "${sub}"`);
   if (a.cmd === "gateway" && sub === "project" && a.rest[1] && !nested.project.includes(a.rest[1])) throw new Error(`unknown project subcommand "${a.rest[1]}"`);
   const isProject = a.cmd === "project" || (a.cmd === "gateway" && sub === "project");
@@ -1375,6 +1390,62 @@ async function cmdGit(a: Args) {
   return die("usage: kontinuity git install-hooks | prepare-commit-msg <msgfile> [source]", 2);
 }
 
+const CONTEXT_HELP = `kontinuity context list | current | show <name>
+kontinuity context add <name> --tenant <id> --project <profile>
+                       [--endpoint <Cortex URL>] [--secret-file <path>] [--repo <checkout>]
+
+Select with --context NAME or CONTINUITY_CONTEXT. --project overrides the saved profile.
+Only direct Cortex connections use named contexts; Gateway enrollment stays separate.`;
+
+function cmdContext(a: Args) {
+  const [op = "list", name, extra] = a.rest;
+  const summary = (entry: NamedContext) => `${entry.name} · ${entry.tenantId} · ${entry.profileId} · ${entry.endpoint}${entry.repo ? ` · ${entry.repo}` : ""}`;
+  try {
+    if (op === "list" && !name) {
+      const entries = listContexts();
+      return out(a, entries.length ? entries.map(summary).join("\n") : "No named contexts. Run kontinuity context --help.", entries);
+    }
+    if (op === "current" && !name) {
+      const active = selectedContextName(a.context);
+      if (!active) return out(a, "No named context selected.", { context: null });
+      const context = getContext(active, loadConfig());
+      return out(a, summary(context), context);
+    }
+    if (op === "show" && name && !extra) {
+      const context = getContext(name, loadConfig());
+      return out(a, summary(context), context);
+    }
+    if (op === "add" && name && !extra) {
+      const context = saveContext({ name, endpoint: a.endpoint, tenantId: a.tenant, profileId: a.project, repo: a.repo, secretFile: a.secretFile }, loadConfig());
+      return out(a, `Saved ${summary(context)}\nCheck it with: kontinuity --as pi --context ${context.name} doctor`, context);
+    }
+    return die(CONTEXT_HELP, 2);
+  } catch (error) { return die(errText(error), 2); }
+}
+
+async function cmdDoctor(rt: Runtime, a: Args) {
+  try {
+    // A successful health response alone does not prove access to this profile.
+    await rt.agent.search("kontinuity connection check", 1);
+    const context = rt.context?.name ?? null;
+    return out(a, `${context ? `Context ${context} · ` : ""}authenticated read accepted · tenant ${rt.cfg.tenantId} · profile ${rt.profileId}`,
+      { ready: true, context, transport: rt.transport, tenant: rt.cfg.tenantId, profile: rt.profileId });
+  } catch (error) {
+    const message = error instanceof CortexError && error.status === 0 ? "Cortex unreachable" : "Authenticated read failed";
+    out(a, `${message} for profile ${rt.profileId}. Check the selected tenant, endpoint and credential. No memory was written.`,
+      { ready: false, context: rt.context?.name ?? null, transport: rt.transport, tenant: rt.cfg.tenantId, profile: rt.profileId, message });
+    process.exitCode = error instanceof CortexError && error.status === 0 ? 4 : 5;
+  }
+}
+
+async function cmdBoard(rt: Runtime, a: Args, sessionId: string) {
+  const board = await displayBoard(rt, sessionId);
+  const context = rt.context?.name ?? null;
+  let text = formatBoard(board, { ids: a.ids, done: a.done, project: rt.profileId });
+  if (!board.tasks.size) text += `\nTenant: ${rt.cfg.tenantId}. If you expected tasks, check the selected scope with doctor.`;
+  return out(a, text, { tenant: rt.cfg.tenantId, profile: rt.profileId, context, tasks: [...board.tasks.values()], truncated: board.truncated });
+}
+
 async function cmdStatus(rt: Runtime, a: Args, sessionId: string) {
   const healthy = await rt.agent.healthy();
   const healthDetail =
@@ -1397,6 +1468,7 @@ async function cmdStatus(rt: Runtime, a: Args, sessionId: string) {
     a,
     [
       transportLine,
+      ...(rt.context ? [`context ${rt.context.name}${rt.context.repo ? ` · checkout ${rt.context.repo}` : ""}`] : []),
       `runtime ${rt.runtimeName} → role ${rt.agent.identity.roleId} / actor ${rt.agent.identity.actorId}`,
       `tenant ${rt.cfg.tenantId} · profile ${rt.profileId} (${rt.projectLabel}, from ${rt.profileSource}) · session ${sessionId}${rt.generation ? ` · generation ${rt.generation}` : ""}`,
       `life profile ${rt.cfg.meProfile} (cross-project preferences)`,
@@ -1406,7 +1478,7 @@ async function cmdStatus(rt: Runtime, a: Args, sessionId: string) {
       `${shared} shared · ${rt.state.pending.length} pending · ${rt.transport === "gateway" ? "credential via the gateway enrollment (no Cortex secret needed)" : `secret from ${rt.secretSource.startsWith("file:") ? "file" : rt.secretSource}`}`,
       ...(vocab ? [vocab] : []),
     ].join("\n"),
-    { healthy, transport: rt.transport, gateway: rt.gateway ?? null, runtime: rt.runtimeName, role: rt.agent.identity.roleId, actor: rt.agent.identity.actorId, tenant: rt.cfg.tenantId, profile: rt.profileId, lifeProfile: rt.cfg.meProfile, project: rt.projectLabel, session: sessionId, shared, pending: rt.state.pending.length, profileSource: rt.profileSource, generation: rt.generation, capturePaused: ctl.capturePaused, outbox: ob, outboxSplit: { mine: obSplit.mine, myProfiles: obSplit.mineProfiles, others: obSplit.others }, vocabulary: vocab ?? null },
+    { healthy, transport: rt.transport, gateway: rt.gateway ?? null, ...(rt.context ? { context: rt.context.name, contextRepo: rt.context.repo ?? null } : {}), runtime: rt.runtimeName, role: rt.agent.identity.roleId, actor: rt.agent.identity.actorId, tenant: rt.cfg.tenantId, profile: rt.profileId, lifeProfile: rt.cfg.meProfile, project: rt.projectLabel, session: sessionId, shared, pending: rt.state.pending.length, profileSource: rt.profileSource, generation: rt.generation, capturePaused: ctl.capturePaused, outbox: ob, outboxSplit: { mine: obSplit.mine, myProfiles: obSplit.mineProfiles, others: obSplit.others }, vocabulary: vocab ?? null },
   );
   if (!healthy) process.exitCode = 4;
 }
@@ -1866,12 +1938,17 @@ async function cmdProject(rt: Runtime, a: Args, transportOverride?: ProjectRecor
   }
 }
 
-const HELP = `kontinuity [--as <runtime>] [--project <profile>] [--session <id>] [--json] <command>
+const HELP = `kontinuity [--as <runtime>] [--context <name>] [--project <profile>] [--session <id>] [--json] <command>
 
 Local setup
   init [local]         start persistent local memory on an unconfigured machine
   local start | status | stop
                        manage the loopback service without deleting memories
+  context list | current | show | add
+                       save and select a direct Cortex tenant and project
+  doctor               test an authenticated read without starting a service
+  task board [--ids | --done]
+                       view a direct Cortex task board (no worker dispatch)
 
 Shared memory
   briefing [--ids | --as-of DATE | --clipboard]
@@ -1907,10 +1984,11 @@ async function main() {
     try { return process.stdout.write(`${packageVersion()}\n`); } catch (e) { return die(errText(e), 1); }
   }
   if (a.help) {
-    const help = a.cmd === "project" || (a.cmd === "gateway" && a.rest[0] === "project") ? PROJECT_HELP : a.cmd === "gateway" ? GATEWAY_HELP : a.cmd === "demo" ? "usage: kontinuity demo [--json]\n\nRun a synthetic handoff entirely in memory." : a.cmd === "status" && !process.argv.slice(2).includes("status") ? HELP : `usage: kontinuity ${a.cmd} [options]\n\n${HELP}`;
+    const help = a.cmd === "context" ? CONTEXT_HELP : a.cmd === "project" || (a.cmd === "gateway" && a.rest[0] === "project") ? PROJECT_HELP : a.cmd === "gateway" ? GATEWAY_HELP : a.cmd === "demo" ? "usage: kontinuity demo [--json]\n\nRun a synthetic handoff entirely in memory." : a.cmd === "status" && !process.argv.slice(2).includes("status") ? HELP : `usage: kontinuity ${a.cmd} [options]\n\n${HELP}`;
     return process.stdout.write(`${help}\n`);
   }
-  if (a.cmd === "help") return process.stdout.write(`${HELP}\n`);
+  if (a.cmd === "help") return process.stdout.write(`${a.rest[0] === "context" ? CONTEXT_HELP : HELP}\n`);
+  if (a.cmd === "context") return cmdContext(a);
   if (a.cmd === "init" || a.cmd === "local") {
     const action = a.cmd === "init" ? "start" : a.rest[0];
     if (a.rest.length > 1 || !["start", "status", "stop"].includes(action)) return die("usage: kontinuity init [local] | local start|status|stop", 2);
@@ -1957,7 +2035,7 @@ async function main() {
   const runtimeName = normalizeRuntimeName(a.as);
   let rt: Runtime;
   try {
-    rt = await createRuntime({ cwd: process.cwd(), runtimeName, profileId: a.project });
+    rt = await createRuntime({ cwd: process.cwd(), runtimeName, profileId: a.project, contextName: a.context, noLocalAutostart: a.cmd === "doctor" });
   } catch (e) {
     return die(`not configured: ${errText(e)}`, 5);
   }
@@ -2005,6 +2083,8 @@ async function main() {
       case "resume": return cmdResume(rt, a);
       case "mcp": return runMcpServer(rt, sessionId);
       case "status": return await cmdStatus(rt, a, sessionId);
+      case "doctor": return await cmdDoctor(rt, a);
+      case "task": return await cmdBoard(rt, a, sessionId);
       default: return die(`unknown command "${a.cmd}"\n\n${HELP}`, 2);
     }
   } catch (e) {
