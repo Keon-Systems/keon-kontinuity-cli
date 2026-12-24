@@ -62,7 +62,7 @@ kontinuity gpu on --all                   # clear a selection and use every supp
 kontinuity gpu off                        # turn off, keep the selection
 ~~~
 
-Being listed is not proof that a GPU works. The Deck can use NVIDIA GPUs on 64-bit Windows and Linux today. Others are listed with the reason they cannot be used. If a selected GPU is missing, the command names it and never uses another in its place. A command that is refused changes nothing and exits 2. `CONTINUITY_GPU=0` blocks GPU use for one process and never changes the saved choice.
+Being listed is not proof that a GPU works. The Deck can use NVIDIA GPUs on 64-bit Windows and Linux today. Others are listed with the reason they cannot be used. If a selected GPU is missing, the command names it and never uses another in its place. A command that is refused changes nothing and exits 2. If a newer choice was saved meanwhile, it is kept and the command exits 1. `kontinuity gpu off` looks at no hardware. `CONTINUITY_GPU=0` blocks GPU use for one process and never changes the saved choice.
 
 `core/gpu.ts` and `test/gpu-contract/` are copied from the Kontinuity Deck's source, which decides these rules. Change them there. The tests here fail if a copy is edited on its own.
 
