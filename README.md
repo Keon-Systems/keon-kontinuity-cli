@@ -50,6 +50,10 @@ This mode requires no cloud account, API key, Docker, or external database. If y
 
 Existing configuration takes priority. Setup leaves `config.json`, Gateway credentials and direct Cortex secrets unchanged. It refuses to initialize a local store if they are present. Incomplete Gateway settings or a failed hosted connection do not trigger local setup. Check `kontinuity gateway status` to inspect your enrollment. Local records stay on this machine when you sign in to a Gateway.
 
+## Choose whether Kontinuity may use your GPU
+
+`kontinuity gpu` lists this computer's GPUs. `kontinuity gpu on` and `kontinuity gpu off` save whether Kontinuity may use them, and `kontinuity gpu on --device 2` picks one from the list. This CLI runs no models, so nothing in it gets faster. The Kontinuity Deck on the same computer reads the choice from `~/.config/continuity/gpu.json`.
+
 ## Switch between direct Cortex contexts
 
 Save a tenant, workspace profile and optional checkout once, then select the name on each command. These settings are shared with the full Kontinuity CLI on the same machine.
