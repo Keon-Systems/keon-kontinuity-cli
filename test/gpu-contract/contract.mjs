@@ -27,8 +27,19 @@ export function gpuHome(cli, home) {
   });
   const write = text => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
   const read = () => existsSync(file) ? readFileSync(file, "utf8") : null;
+  /** Starts a command and returns once it is waiting for the hardware tools. Call the result to let it finish. */
+  const start = async (key, args) => {
+    const gate = join(home, ".config", `${key}.go`), log = join(home, ".config", `${key}.log`);
+    mkdirSync(dirname(gate), { recursive: true });
+    const done = run(args, { env: { KONTINUITY_TEST_HOLD: gate, KONTINUITY_TEST_PROBES: log } });
+    for (let i = 0; !existsSync(log); i++) {
+      assert.ok(i < 1500, `${key} never looked at the hardware`);
+      await new Promise(r => setTimeout(r, 20));
+    }
+    return () => { writeFileSync(gate, ""); return done; };
+  };
   return {
-    file, run, write, read,
+    file, run, start, write, read,
     /** The choice without its request number, which only orders saves. */
     choice() { if (read() === null) return null; const { request, ...choice } = JSON.parse(read()); return choice; },
     /** How often the last command looked at the hardware. */
@@ -68,18 +79,7 @@ export function gpuContract(cli, tempDir) {
 
   const ordered = (name, body) => test(`gpu contract: ${name}`, { skip: !supported && "no usable backend on this system" }, async () => {
     const h = gpuHome(cli, tempDir("kontinuity-gpu-"));
-    /** Starts a command and returns once it is waiting for the hardware tools. */
-    const start = async (key, args) => {
-      const gate = join(dirname(h.file), "..", `${key}.go`), log = join(dirname(h.file), "..", `${key}.log`);
-      mkdirSync(dirname(gate), { recursive: true });
-      const done = h.run(args, { env: { KONTINUITY_TEST_HOLD: gate, KONTINUITY_TEST_PROBES: log } });
-      for (let i = 0; !existsSync(log); i++) {
-        assert.ok(i < 1500, `${key} never looked at the hardware`);
-        await new Promise(r => setTimeout(r, 20));
-      }
-      return () => { writeFileSync(gate, ""); return done; };
-    };
-    await body(h, start);
+    await body(h, h.start);
   });
 
   ordered("a newer request wins even when the older one finishes first", async (h, start) => {
@@ -121,6 +121,26 @@ export function gpuContract(cli, tempDir) {
     assert.equal((await resume()).code, 0);
     assert.deepEqual(h.choice().devices, ["GPU-B"]);
   });
+
+  for (const [name, lose] of [["missing", file => rmSync(file)], ["damaged", file => writeFileSync(file, "{")]]) {
+    for (const count of [1, 2]) {
+      ordered(`${count} pending on, ${name} request counter, then off: off stays`, async (h, start) => {
+        const pending = [];
+        for (let i = 1; i <= count; i++) pending.push(await start(`on${i}`, ["gpu", "on", "--device", String(i)]));
+        lose(`${h.file}.requests`);
+        assert.equal((await h.run(["gpu", "off"])).code, 0);
+        const kept = h.read();
+        for (const finish of pending.reverse()) {
+          const r = await finish();
+          assert.equal(r.code, 1);
+          assert.match(r.stderr, /was lost .* not saved/);
+          assert.deepEqual([r.stdout, h.read()], ["", kept]);
+        }
+        assert.equal((await h.run(["gpu", "on"])).code, 0);
+        assert.equal(h.choice().enabled, true);
+      });
+    }
+  }
 
   ordered("a hand edit with no request number is kept, and is not called newer", async (h, start) => {
     const on = await start("on", ["gpu", "on", "--device", "1"]);

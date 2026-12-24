@@ -108,9 +108,12 @@ export function gpuRevision(path = GPU_SETTINGS_PATH): string {
 
 /** The saved choice did not come from an older request, so this one must not replace it. */
 export class GpuChoiceSuperseded extends Error {
-  constructor(newer: boolean) {
-    super(newer ? "A newer GPU choice was saved while this one was being checked. The newer choice was kept."
-      : "The GPU settings file was changed by hand or by an older version while this was being checked. That change was kept.");
+  constructor(why: "newer" | "edited" | "order-lost") {
+    super({
+      newer: "A newer GPU choice was saved while this one was being checked. The newer choice was kept.",
+      edited: "The GPU settings file was changed by hand or by an older version while this was being checked. That change was kept.",
+      "order-lost": "The order of GPU requests was lost while this one was being checked, so it was not saved. The saved choice was kept. Try again if you still want this one.",
+    }[why]);
   }
 }
 
@@ -155,22 +158,35 @@ function replace(path: string, value: unknown): string {
 }
 
 const counterPath = (path: string) => `${path}.requests`;
-/** Call inside `exclusive`. A lost or damaged counter continues from the saved choice. */
-function nextRequest(path: string, saved: GpuSettings): number {
-  let last: unknown;
-  try { last = JSON.parse(readFileSync(counterPath(path), "utf8")); } catch { /* none yet */ }
-  const next = Math.max(validRequest(last) ? last : 0, saved.request ?? 0) + 1;
+/**
+ * The highest number given out, and the series it belongs to. A counter that is lost or damaged
+ * may hand out a number again, so rebuilding it starts a new series. Numbers from another series
+ * cannot be placed in order, and requests holding them can no longer save.
+ */
+interface Counter { series: string; last: number }
+function readCounter(path: string): Counter | undefined {
+  try {
+    const raw = JSON.parse(readFileSync(counterPath(path), "utf8")) as Partial<Counter> | null;
+    if (raw && typeof raw.series === "string" && raw.series && validRequest(raw.last)) return { series: raw.series, last: raw.last };
+  } catch { /* missing or damaged */ }
+  return undefined;
+}
+/** Call inside `exclusive`. A new series continues from the saved choice. */
+function nextRequest(path: string, saved: GpuSettings): Counter {
+  const counter = readCounter(path);
+  const next = { series: counter?.series ?? randomUUID(), last: Math.max(counter?.last ?? 0, saved.request ?? 0) + 1 };
   replace(counterPath(path), next);
   return next;
 }
 
-export interface GpuTicket { request: number; /** The file when the request was made. */ before: { revision: string; request?: number } }
+export interface GpuTicket { request: number; series: string; /** The file when the request was made. */ before: { revision: string; request?: number } }
 
 /** Take one as soon as the owner asks, before any detection. */
 export function takeGpuTicket(path = GPU_SETTINGS_PATH): Promise<GpuTicket> {
   return exclusive(path, () => {
     const saved = readGpuSettings(path);
-    return { request: nextRequest(path, saved), before: { revision: gpuRevision(path), request: saved.request } };
+    const { series, last } = nextRequest(path, saved);
+    return { request: last, series, before: { revision: gpuRevision(path), request: saved.request } };
   });
 }
 
@@ -180,7 +196,7 @@ export function saveGpuOff(path = GPU_SETTINGS_PATH): Promise<string> {
     const saved = readGpuSettings(path);
     const { devices, names, problem } = saved;
     // An empty list is not a valid selection, so it reads back as "unknown" rather than "every GPU".
-    return replace(path, { enabled: false, ...(problem ? { devices: [] } : devices ? { devices } : {}), ...(names ? { names } : {}), request: nextRequest(path, saved) });
+    return replace(path, { enabled: false, ...(problem ? { devices: [] } : devices ? { devices } : {}), ...(names ? { names } : {}), request: nextRequest(path, saved).last });
   });
 }
 
@@ -191,10 +207,14 @@ export function saveGpuOff(path = GPU_SETTINGS_PATH): Promise<string> {
 export function saveGpuOn(select: (saved: GpuSettings) => GpuSelection | { error: string }, ticket: GpuTicket, path = GPU_SETTINGS_PATH, stillWanted = () => true): Promise<{ revision: string } | { error: string }> {
   return exclusive(path, () => {
     const saved = readGpuSettings(path);
-    if (!stillWanted() || (saved.request ?? 0) > ticket.request) throw new GpuChoiceSuperseded(true);
+    if (!stillWanted()) throw new GpuChoiceSuperseded("newer");
+    // Checked before any number is compared. A counter below this ticket was put back from a copy.
+    const counter = readCounter(path);
+    if (counter?.series !== ticket.series || counter.last < ticket.request) throw new GpuChoiceSuperseded("order-lost");
+    if ((saved.request ?? 0) >= ticket.request) throw new GpuChoiceSuperseded("newer");
     // Changed, but not by a numbered request: nothing says which came first, so keep what is there.
-    if (saved.request === ticket.before.request && gpuRevision(path) !== ticket.before.revision) throw new GpuChoiceSuperseded(false);
-    if (saved.request === undefined && ticket.before.request !== undefined) throw new GpuChoiceSuperseded(false);
+    if (saved.request === ticket.before.request && gpuRevision(path) !== ticket.before.revision) throw new GpuChoiceSuperseded("edited");
+    if (saved.request === undefined && ticket.before.request !== undefined) throw new GpuChoiceSuperseded("edited");
     const selection = select(saved);
     if ("error" in selection) return selection;
     return { revision: replace(path, { enabled: true, ...selection, request: ticket.request }) };
