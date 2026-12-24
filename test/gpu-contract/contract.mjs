@@ -17,7 +17,7 @@ const supported = ["win32", "linux"].includes(process.platform) && process.arch 
 /** An empty home, and a way to run the CLI in it. The real home is never in the environment. */
 export function gpuHome(t, cli) {
   const home = mkdtempSync(join(tmpdir(), "kontinuity-gpu-"));
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const file = join(home, ".config", "continuity", "gpu.json");
   const base = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CORTEX_|KEON_|CONTINUITY_|KONTINUITY_|NODE_TEST|XDG_)/i.test(key)));
   const run = (args, { tools = "two", env = {} } = {}) => new Promise(resolve => {

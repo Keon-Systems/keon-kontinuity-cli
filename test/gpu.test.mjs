@@ -20,10 +20,13 @@ test('the GPU rules are the ones the full CLI and Deck use', () => {
 test('saving a GPU choice does not block first-run local memory', async t => {
   const h = gpuHome(t, cli);
   assert.equal((await h.run(['gpu', 'off'])).code, 0);
-  t.after(() => h.run(['local', 'stop']));
-  const init = await h.run(['init']);
-  assert.equal(init.code, 0, init.stderr);
-  assert.match(init.stdout, /Local memory running/);
+  try {
+    const init = await h.run(['init']);
+    assert.equal(init.code, 0, init.stderr);
+    assert.match(init.stdout, /Local memory running/);
+  } finally {
+    await h.run(['local', 'stop']); // Before the home is removed: Windows will not delete a database in use.
+  }
 });
 
 test('gateway login has no device flow here, and refuses it before any request or write', async t => {
