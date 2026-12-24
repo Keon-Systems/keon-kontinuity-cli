@@ -52,7 +52,19 @@ Existing configuration takes priority. Setup leaves `config.json`, Gateway crede
 
 ## Choose whether Kontinuity may use your GPU
 
-`kontinuity gpu` lists this computer's GPUs. `kontinuity gpu on` and `kontinuity gpu off` save whether Kontinuity may use them, and `kontinuity gpu on --device 2` picks one from the list. This CLI runs no models, so nothing in it gets faster. The Kontinuity Deck on the same computer reads the choice from `~/.config/continuity/gpu.json`.
+This CLI runs no models, so nothing in it gets faster. It lists this computer's GPUs and saves whether the Kontinuity Deck on the same computer may use them, in `~/.config/continuity/gpu.json`.
+
+~~~sh
+kontinuity gpu                            # list GPUs and the saved choice
+kontinuity gpu on                         # turn on, with the GPUs selected before (or all supported ones)
+kontinuity gpu on --device 1 --device 2   # use exactly these, by list number or id
+kontinuity gpu on --all                   # clear a selection and use every supported GPU
+kontinuity gpu off                        # turn off, keep the selection
+~~~
+
+Being listed is not proof that a GPU works. The Deck can use NVIDIA GPUs on 64-bit Windows and Linux today. Others are listed with the reason they cannot be used. If a selected GPU is missing, the command names it and never uses another in its place. A command that is refused changes nothing and exits 2. `CONTINUITY_GPU=0` blocks GPU use for one process and never changes the saved choice.
+
+`core/gpu.ts` and `test/gpu-contract/` are copied from the Kontinuity Deck's source, which decides these rules. Change them there. The tests here fail if a copy is edited on its own.
 
 ## Switch between direct Cortex contexts
 

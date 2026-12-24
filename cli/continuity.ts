@@ -90,8 +90,10 @@ interface Args {
   apiKeyValue?: string;
   bearer?: boolean;
   noVerify?: boolean;
-  /** gpu on: a listed number or a device id */
+  /** gpu on: listed numbers or device ids */
   devices?: string[];
+  /** gpu on: every supported GPU, clearing an earlier selection */
+  allGpus?: boolean;
   cmd: string;
   rest: string[];
   help: boolean;
@@ -103,7 +105,7 @@ function parseArgs(argv: string[]): Args {
   const positional: string[] = [];
   let literal = false;
   let usedProjectOption = false;
-  const valueFlags = new Set("--as --project --context --repo --secret-file --session --to --file --fields --pii --desc --scope --evidence --from --path --cmd --hook --days --endpoint --tenant --actor --profile --api-key --as-of --device".split(" "));
+  const valueFlags = new Set("--as --project --context --repo --secret-file --session --to --file --fields --pii --desc --scope --evidence --from --path --cmd --hook --days --endpoint --tenant --actor --profile --api-key --as-of".split(" "));
   const projectValues = new Set("--title --slug --workspace --rigor --provenance --expected-revision --grant".split(" "));
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
@@ -141,7 +143,12 @@ function parseArgs(argv: string[]): Args {
     else if (t === "--no-verify") a.noVerify = true;
     else if (t === "--clipboard") a.clipboard = true;
     else if (t === "--as-of") a.asOf = argv[++i];
-    else if (t === "--device") (a.devices ??= []).push(argv[++i]);
+    else if ((t === "--device" || t === "--all") && positional[0] !== "gpu") throw new Error(positional.length ? `unknown option "${t}"` : `${t} goes after kontinuity gpu on`);
+    else if (t === "--device") {
+      if (argv[i + 1] === undefined || argv[i + 1].startsWith("-")) throw new Error("--device requires a value");
+      (a.devices ??= []).push(argv[++i]);
+    }
+    else if (t === "--all") a.allGpus = true;
     else if (t === "--ids") a.ids = true;
     else if (t === "--done") a.done = true;
     else if (t === "--share") a.share = true;
@@ -160,7 +167,7 @@ function parseArgs(argv: string[]): Args {
   const commands = new Set("help prompt init local gpu context doctor task git profiles project gateway briefing passport render recall check jit remember milestone stage capture share drop supersede close handoff pending shared resync review import evidence blame schema add later due northstar snooze done prefer prefs feedback hygiene outbox scorecard pause resume mcp status demo".split(" "));
   if (!commands.has(a.cmd)) throw new Error(`unknown command "${a.cmd}"`);
   const nested: Record<string, string[]> = {
-    gpu: ["status", "on", "off"], init: ["local"], local: ["start", "status", "stop"],
+    init: ["local"], local: ["start", "status", "stop"],
     context: ["list", "current", "show", "add"], task: ["board"],
     git: ["install-hooks", "prepare-commit-msg"], profiles: ["list", "migrate-preview"],
     project: ["help", "list", "show", "create", "bind-workspace", "grants", "rigor", "archive", "migrate"],
@@ -171,8 +178,6 @@ function parseArgs(argv: string[]): Args {
   if ((a.cmd === "init" || a.cmd === "local") && argv.some(t => t.startsWith("-") && !["--json", "--help", "-h", "--version", "-v"].includes(t))) {
     throw new Error("Local setup accepts only --json. Use gateway login for hosted settings.");
   }
-  if (a.cmd === "gpu" && (a.rest.length > 1 || (a.devices && a.rest[0] !== "on"))) throw new Error("usage: kontinuity gpu [status | on [--device <number|id>] | off]");
-  if (a.cmd !== "gpu" && a.devices) throw new Error("--device requires gpu on");
   const sub = a.rest[0];
   const addingContext = a.cmd === "context" && sub === "add";
   if (!addingContext && (a.repo !== undefined || a.secretFile !== undefined)) throw new Error("--repo and --secret-file require context add");
@@ -1949,7 +1954,7 @@ Local setup
   init [local]         start persistent local memory on an unconfigured machine
   local start | status | stop
                        manage the loopback service without deleting memories
-  gpu [status | on [--device N] | off]
+  gpu [status | on [--device N]... | on --all | off]
                        list this computer's GPUs and save the Deck's GPU choice
   context list | current | show | add
                        save and select a direct Cortex tenant and project
@@ -2014,8 +2019,8 @@ async function main() {
   }
   if (a.cmd === "gpu") {
     const { gpuCommand } = await import("../core/gpu.ts");
-    const result = await gpuCommand([...a.rest, ...(a.devices ?? [])], { note: "This CLI runs no models. It saves the choice for the Kontinuity Deck on this computer." });
-    return "error" in result ? die(result.error, 2) : out(a, result.text, result.json);
+    const result = await gpuCommand({ rest: a.rest, devices: a.devices, all: a.allGpus });
+    return "error" in result ? die(result.error, result.code) : out(a, result.text, result.json);
   }
   if (a.cmd === "prompt") return process.stdout.write(`${EXTRACTION_PROMPT}\n`);
   if (a.cmd === "demo") {

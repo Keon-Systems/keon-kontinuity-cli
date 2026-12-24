@@ -31,6 +31,19 @@ jobs:
           path: release/
           if-no-files-found: error
 
+  gpu-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.18.0'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: GPU command in the real CLI, with stand-in hardware tools
+        run: node --test test/gpu.test.mjs
+
   install:
     needs: package
     strategy:
