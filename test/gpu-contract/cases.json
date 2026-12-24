@@ -1,0 +1,88 @@
+{
+  "hardware": {
+    "two": { "nvidia-smi": "GPU-A, Test GPU A, 8192\nGPU-B, Test GPU B, 4096\n", "intel": true },
+    "onlyA": { "nvidia-smi": "GPU-A, Test GPU A, 8192\n" },
+    "three": { "nvidia-smi": "GPU-A, Test GPU A, 8192\nGPU-B, Test GPU B, 4096\nGPU-C, Test GPU C, 4096\n" },
+    "intelOnly": { "intel": true },
+    "broken": { "nvidia-smi": { "fail": true } },
+    "none": {}
+  },
+  "cases": [
+    { "name": "looking writes nothing and claims nothing", "steps": [
+      { "args": ["gpu"], "code": 0, "saved": null, "out": ["not chosen, so off", "Test GPU A · 8 GB · can run the local model", "Not usable yet. Vulkan support is planned"], "not": ["acceler", "is running"] },
+      { "args": ["gpu", "status"], "code": 0, "saved": null },
+      { "args": ["gpu", "status", "--json"], "code": 0, "saved": null, "json": { "enabled": null, "selection": "all", "permitted": false, "permittedBy": null, "acceleration": "not-verified", "missing": [], "detectionProblems": [] } }
+    ] },
+    { "name": "one GPU survives off and on", "steps": [
+      { "args": ["gpu", "on", "--device", "1"], "code": 0, "saved": { "enabled": true, "devices": ["GPU-A"], "names": { "GPU-A": "Test GPU A" } }, "out": ["GPU use: allowed", "Test GPU A.*selected"] },
+      { "args": ["gpu", "off"], "code": 0, "saved": { "enabled": false, "devices": ["GPU-A"], "names": { "GPU-A": "Test GPU A" } }, "out": ["GPU use: off"] },
+      { "args": ["gpu", "on"], "code": 0, "saved": { "enabled": true, "devices": ["GPU-A"], "names": { "GPU-A": "Test GPU A" } } },
+      { "args": ["gpu", "on", "--all"], "code": 0, "saved": { "enabled": true } }
+    ] },
+    { "name": "naming every GPU is still a selection, so a new GPU is not added", "steps": [
+      { "args": ["gpu", "on", "--device", "1", "--device", "2"], "code": 0, "saved": { "enabled": true, "devices": ["GPU-A", "GPU-B"], "names": { "GPU-A": "Test GPU A", "GPU-B": "Test GPU B" } } },
+      { "args": ["gpu", "off"], "code": 0 },
+      { "args": ["gpu", "on", "--json"], "tools": "three", "code": 0, "saved": { "enabled": true, "devices": ["GPU-A", "GPU-B"], "names": { "GPU-A": "Test GPU A", "GPU-B": "Test GPU B" } }, "json": { "selection": "custom", "devices": ["GPU-A", "GPU-B"] } }
+    ] },
+    { "name": "all stays all", "steps": [
+      { "args": ["gpu", "on"], "code": 0, "saved": { "enabled": true } },
+      { "args": ["gpu", "off"], "code": 0, "saved": { "enabled": false } },
+      { "args": ["gpu", "on"], "code": 0, "saved": { "enabled": true } }
+    ] },
+    { "name": "repeats collapse and never widen", "steps": [
+      { "args": ["gpu", "on", "--device", "GPU-B", "--device", "GPU-B"], "code": 0, "saved": { "enabled": true, "devices": ["GPU-B"], "names": { "GPU-B": "Test GPU B" } } },
+      { "args": ["gpu", "on", "--device", "2", "--device", "gpu-b"], "code": 0, "saved": { "enabled": true, "devices": ["GPU-B"], "names": { "GPU-B": "Test GPU B" } } }
+    ] },
+    { "name": "invalid commands change nothing", "saved": { "enabled": true, "devices": ["GPU-B"] }, "steps": [
+      { "args": ["gpu", "on", "--device"], "code": 2, "err": ["--device requires a value"] },
+      { "args": ["gpu", "on", "--device", "--json"], "code": 2, "err": ["--device requires a value"] },
+      { "args": ["gpu", "on", "--device", "1", "--device"], "code": 2, "err": ["--device requires a value"] },
+      { "args": ["gpu", "on", "--device", ""], "code": 2 },
+      { "args": ["gpu", "on", "--device", "0"], "code": 2, "err": ["No GPU matches 0"] },
+      { "args": ["gpu", "on", "--device", "999"], "code": 2, "err": ["No GPU matches 999"] },
+      { "args": ["gpu", "on", "--device", "1.5"], "code": 2, "err": ["No GPU matches 1.5"] },
+      { "args": ["gpu", "on", "--device", "nope"], "code": 2, "err": ["No GPU matches nope"] },
+      { "args": ["gpu", "on", "--device", "1", "--device", "nope"], "code": 2, "err": ["No GPU matches nope"] },
+      { "args": ["gpu", "on", "--device", "3"], "code": 2, "err": ["Vulkan support is planned"] },
+      { "args": ["gpu", "on", "--all", "--device", "1"], "code": 2, "err": ["not both"] },
+      { "args": ["gpu", "on", "2"], "code": 2, "err": ["usage: kontinuity gpu"] },
+      { "args": ["gpu", "maybe"], "code": 2, "err": ["usage: kontinuity gpu"] },
+      { "args": ["gpu", "off", "--device", "1"], "code": 2, "err": ["go with kontinuity gpu on"] },
+      { "args": ["gpu", "off", "--all"], "code": 2, "err": ["go with kontinuity gpu on"] },
+      { "args": ["gpu", "status", "--device", "1"], "code": 2, "err": ["go with kontinuity gpu on"] },
+      { "args": ["gpu", "--device", "1"], "code": 2, "err": ["go with kontinuity gpu on"] },
+      { "args": ["--device", "1", "gpu", "on"], "code": 2 },
+      { "args": ["gpu", "on", "--no-gpu"], "code": 2 },
+      { "args": ["gpu", "on", "--device", "1", "--json"], "tools": "none", "code": 2, "err": ["No GPU matches 1"] }
+    ] },
+    { "name": "a missing GPU is named and nothing replaces it", "saved": { "enabled": false, "devices": ["GPU-B"], "names": { "GPU-B": "Test GPU B" } }, "steps": [
+      { "args": ["gpu", "on"], "tools": "onlyA", "code": 0, "saved": { "enabled": true, "devices": ["GPU-B"], "names": { "GPU-B": "Test GPU B" } }, "out": ["Selected but not available: Test GPU B", "No other GPU is used"] },
+      { "args": ["gpu", "--json"], "tools": "onlyA", "code": 0, "json": { "missing": [{ "id": "GPU-B", "name": "Test GPU B" }], "gpus": [{ "id": "GPU-A", "selected": false }] } },
+      { "args": ["gpu", "--json"], "tools": "two", "code": 0, "json": { "missing": [], "gpus": [{ "id": "GPU-A", "selected": false }, { "id": "GPU-B", "selected": true }] } }
+    ] },
+    { "name": "no usable GPU, or a tool that fails, is said plainly", "steps": [
+      { "args": ["gpu", "on"], "tools": "intelOnly", "code": 2, "saved": null, "err": ["No GPU that this release can use was found", "Nothing changed"] },
+      { "args": ["gpu", "on"], "tools": "none", "code": 2, "saved": null },
+      { "args": ["gpu", "on"], "tools": "broken", "code": 2, "saved": null, "err": ["nvidia-smi did not answer"] },
+      { "args": ["gpu", "--json"], "tools": "broken", "code": 0, "json": { "detectionProblems": ["nvidia-smi did not answer. Check the NVIDIA driver."] } },
+      { "args": ["gpu", "--json"], "tools": "intelOnly", "code": 0, "json": { "gpus": [{ "vendor": "intel", "candidateBackends": ["vulkan"], "usableBackend": null, "selected": false }] } }
+    ] },
+    { "name": "a file from the first release of this setting still works", "raw": "{\"enabled\":true,\"devices\":[\"GPU-A\",\"GPU-A\"],\"test\":{\"ok\":true,\"at\":\"2026-12-24T00:00:00Z\"}}", "steps": [
+      { "args": ["gpu", "--json"], "code": 0, "json": { "enabled": true, "devices": ["GPU-A"], "selection": "custom", "permittedBy": "owner" } },
+      { "args": ["gpu", "off"], "code": 0, "saved": { "enabled": false, "devices": ["GPU-A"] } }
+    ] },
+    { "name": "a damaged file is off, stays unknown, and needs an explicit choice", "raw": "{\"enabled\":true,\"devices\":[]}", "steps": [
+      { "args": ["gpu", "--json"], "code": 0, "json": { "enabled": false, "permitted": false, "selection": "unknown", "settingsProblem": "damaged" } },
+      { "args": ["gpu", "on"], "code": 2, "err": ["damaged"], "savedRaw": "{\"enabled\":true,\"devices\":[]}" },
+      { "args": ["gpu", "off"], "code": 0 },
+      { "args": ["gpu", "on"], "code": 2, "err": ["damaged"] },
+      { "args": ["gpu", "on", "--all"], "code": 0, "saved": { "enabled": true } }
+    ] },
+    { "name": "the environment only blocks, and never changes the file", "saved": { "enabled": true }, "steps": [
+      { "args": ["gpu", "--json"], "env": { "CONTINUITY_GPU": "0" }, "code": 0, "saved": { "enabled": true }, "json": { "enabled": true, "permitted": false, "blockedByEnvironment": true } },
+      { "args": ["gpu"], "env": { "CONTINUITY_GPU": "0" }, "code": 0, "out": ["Blocked in this terminal by CONTINUITY_GPU"] },
+      { "args": ["gpu", "off"], "code": 0, "saved": { "enabled": false } },
+      { "args": ["gpu", "--json"], "env": { "CONTINUITY_GPU": "1" }, "code": 0, "saved": { "enabled": false }, "json": { "enabled": false, "permitted": false, "blockedByEnvironment": false } }
+    ] }
+  ]
+}
