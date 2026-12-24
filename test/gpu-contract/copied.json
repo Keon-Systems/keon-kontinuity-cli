@@ -1,6 +1,6 @@
 {
   "core/gpu.ts": "a1aec924174f305a5b6c89ee67f724cf2650fb52de6f9ff623d6dd739f5d5bff",
-  "test/gpu-contract/contract.mjs": "8c1e30d7e147a08c0ce45641324f8bfa38fcdbb9a14dbb963a431440482d552b",
+  "test/gpu-contract/contract.mjs": "d841b29f27d9efad074efd2f13d9eec4a33d4968fafe6333fa8a74fea46cac1d",
   "test/gpu-contract/cases.json": "e3ca4d1561cf36c7ecf6507934108abc3fa0fae524b5d67812f9f89ad1e28a7b",
   "test/gpu-contract/fake-tools.mjs": "fe6230a3b0b70302bee99dd544b47bc51c46c2f87acaa338ff261ca24f3740ae"
 }

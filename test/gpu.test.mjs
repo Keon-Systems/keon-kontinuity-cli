@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { gpuContract, gpuHome } from './gpu-contract/contract.mjs';
+import { testTmpDir } from './support/tmp.ts';
 import copied from './gpu-contract/copied.json' with { type: 'json' };
 
 const cli = fileURLToPath(new URL('../dist/cli/continuity.js', import.meta.url));
-gpuContract(cli);
+gpuContract(cli, testTmpDir);
 
 test('the GPU rules are the ones the full CLI and Deck use', () => {
   for (const [path, expected] of Object.entries(copied)) {
@@ -17,8 +18,9 @@ test('the GPU rules are the ones the full CLI and Deck use', () => {
   }
 });
 
-test('saving a GPU choice does not block first-run local memory', async t => {
-  const h = gpuHome(t, cli);
+test('saving a GPU choice does not block first-run local memory', async () => {
+  const home = testTmpDir('kontinuity-gpu-');
+  const h = gpuHome(cli, home);
   assert.equal((await h.run(['gpu', 'off'])).code, 0);
   try {
     const init = await h.run(['init']);
@@ -29,10 +31,11 @@ test('saving a GPU choice does not block first-run local memory', async t => {
   }
 });
 
-test('gateway login has no device flow here, and refuses it before any request or write', async t => {
-  const h = gpuHome(t, cli);
+test('gateway login has no device flow here, and refuses it before any request or write', async () => {
+  const home = testTmpDir('kontinuity-gpu-');
+  const h = gpuHome(cli, home);
   const r = await h.run(['gateway', 'login', '--device', '--tenant', 'tnt_test']);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /unknown option "--device"/);
-  assert.equal(existsSync(join(h.home, '.config')), false);
+  assert.equal(existsSync(join(home, '.config')), false);
 });
