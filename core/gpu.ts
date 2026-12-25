@@ -14,11 +14,12 @@
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { totalmem } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { renameReplacing } from "../src/atomic-file.ts";
 import { CONFIG_DIR } from "../src/config.ts";
+import { acquireLock } from "./projects.ts";
 
 export type GpuVendor = "nvidia" | "amd" | "intel" | "apple" | "unknown";
 export type GpuBackend = "cuda" | "vulkan" | "metal";
@@ -58,35 +59,46 @@ export interface GpuSettings {
   names?: Record<string, string>;
   /** The file exists but cannot be trusted. Always reads as off, with the selection unknown. */
   problem?: "damaged" | "unreadable";
+  /** Number of the request that saved this file. A hand edit or an older version leaves none. */
+  request?: number;
 }
 
 export const GPU_SETTINGS_PATH = join(CONFIG_DIR, "gpu.json");
 
 // ---------- the switch ----------
 
-/** A damaged file reads as OFF, never as "not chosen": it may have held a "no" or a restriction. */
+const validRequest = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0 && n < 2 ** 50;
+
+/**
+ * Only a file that does not exist means "not chosen", which is what lets a hand-installed helper
+ * run. A file that is there but does not say yes or no reads as OFF: it may have held a "no".
+ */
 export function readGpuSettings(path = GPU_SETTINGS_PATH): GpuSettings {
   let text: string;
   try { text = readFileSync(path, "utf8"); }
-  catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? {} : { enabled: false, problem: "unreadable" }; }
+  catch (e) {
+    // A dangling link also reads as ENOENT, and it is not an absent file.
+    const absent = (e as NodeJS.ErrnoException).code === "ENOENT" && !lstatSync(path, { throwIfNoEntry: false });
+    return absent ? {} : { enabled: false, problem: "unreadable" };
+  }
   const damaged: GpuSettings = { enabled: false, problem: "damaged" };
   try {
     const raw = JSON.parse(text) as Record<string, unknown> | null;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return damaged;
-    if (raw.enabled !== undefined && typeof raw.enabled !== "boolean") return damaged;
-    if (raw.devices !== undefined && !(Array.isArray(raw.devices) && raw.devices.length && raw.devices.every(validId))) return damaged;
+    if (!raw || typeof raw !== "object" || typeof raw.enabled !== "boolean") return damaged;
+    if (raw.devices !== undefined && !(Array.isArray(raw.devices) && raw.devices.length && raw.devices.every(validId))) return { ...damaged, ...(validRequest(raw.request) ? { request: raw.request } : {}) };
     const devices = raw.devices ? [...new Set(raw.devices as string[])] : undefined;
     const names = Object.entries(raw.names && typeof raw.names === "object" ? raw.names : {})
       .flatMap(([id, name]) => devices?.includes(id) && typeof name === "string" ? [[id, clean(name)]] : []);
     return {
-      ...(raw.enabled !== undefined ? { enabled: raw.enabled as boolean } : {}),
+      enabled: raw.enabled,
       ...(devices ? { devices } : {}),
       ...(names.length ? { names: Object.fromEntries(names) as Record<string, string> } : {}),
+      ...(validRequest(raw.request) ? { request: raw.request } : {}),
     };
   } catch { return damaged; }
 }
 
-/** Changes on every save, even one with the same content, so a slow writer can tell it is stale. */
+/** Changes on every save, even one with the same content. */
 export function gpuRevision(path = GPU_SETTINGS_PATH): string {
   try {
     const s = statSync(path, { bigint: true });
@@ -94,35 +106,119 @@ export function gpuRevision(path = GPU_SETTINGS_PATH): string {
   } catch (e) { return (e as NodeJS.ErrnoException).code ?? "unknown"; }
 }
 
-/** Another choice was saved after this one was made. The newer one stands. */
+/** The saved choice did not come from an older request, so this one must not replace it. */
 export class GpuChoiceSuperseded extends Error {
-  constructor() { super("The GPU setting was changed somewhere else while this was being checked. That newer choice was kept."); }
+  constructor(why: "newer" | "edited" | "order-lost") {
+    super({
+      newer: "A newer GPU choice was saved while this one was being checked. The newer choice was kept.",
+      edited: "The GPU settings file was changed by hand or by an older version while this was being checked. That change was kept.",
+      "order-lost": "The order of GPU requests was lost while this one was being checked, so it was not saved. The saved choice was kept. Try again if you still want this one.",
+    }[why]);
+  }
 }
 
-function write(settings: { enabled: boolean; devices?: string[]; names?: Record<string, string> }, path: string, revision?: string): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+// Requests are numbered when the owner makes them, across every process on this computer, because
+// detection takes seconds and may finish in any order. A save replaces only lower numbers.
+
+/** Runs `fn` alone among all processes, in call order within this one. `fn` must be quick. */
+const queues = new Map<string, Promise<unknown>>();
+function exclusive<T>(path: string, fn: () => T): Promise<T> {
+  const run = (queues.get(path) ?? Promise.resolve()).then(async () => {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    let release: (() => void) | undefined;
+    for (let attempt = 0; !release; attempt++) {
+      try { release = await acquireLock(path, { timeoutMs: 5000 }); }
+      catch (e) {
+        // Windows refuses to create a lock file that another process is still deleting.
+        if (attempt >= 20 || !["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+        await new Promise(r => setTimeout(r, 25));
+      }
+    }
+    try { return fn(); }
+    finally {
+      // The work is done either way. A lock left behind expires on its own.
+      try { release(); } catch { /* another process is reading it */ }
+    }
+  });
+  queues.set(path, run.catch(() => {}));
+  return run;
+}
+
+function replace(path: string, value: unknown): string {
   const temp = `${path}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(temp, JSON.stringify(settings, null, 2) + "\n", { mode: 0o600, flag: "wx" });
-    // Checked last. Detection can take seconds, and another process may have saved meanwhile.
-    if (revision !== undefined && gpuRevision(path) !== revision) throw new GpuChoiceSuperseded();
+    writeFileSync(temp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    const revision = gpuRevision(temp); // A rename keeps it.
     renameReplacing(temp, path);
+    return revision;
   } catch (e) {
     rmSync(temp, { force: true });
     throw e;
   }
 }
 
-/** Off never needs detection, and keeps the selection for the next time the GPU is turned on. */
-export function saveGpuOff(path = GPU_SETTINGS_PATH): void {
-  const { devices, names, problem } = readGpuSettings(path);
-  // An empty list is not a valid selection, so it reads back as "unknown" rather than "every GPU".
-  write({ enabled: false, ...(problem ? { devices: [] } : devices ? { devices } : {}), ...(names ? { names } : {}) }, path);
+const counterPath = (path: string) => `${path}.requests`;
+/**
+ * The highest number given out, and the series it belongs to. A counter that is lost or damaged
+ * may hand out a number again, so rebuilding it starts a new series. Numbers from another series
+ * cannot be placed in order, and requests holding them can no longer save.
+ */
+interface Counter { series: string; last: number }
+function readCounter(path: string): Counter | undefined {
+  try {
+    const raw = JSON.parse(readFileSync(counterPath(path), "utf8")) as Partial<Counter> | null;
+    if (raw && typeof raw.series === "string" && raw.series && validRequest(raw.last)) return { series: raw.series, last: raw.last };
+  } catch { /* missing or damaged */ }
+  return undefined;
+}
+/** Call inside `exclusive`. A new series continues from the saved choice. */
+function nextRequest(path: string, saved: GpuSettings): Counter {
+  const counter = readCounter(path);
+  const next = { series: counter?.series ?? randomUUID(), last: Math.max(counter?.last ?? 0, saved.request ?? 0) + 1 };
+  replace(counterPath(path), next);
+  return next;
 }
 
-/** `revision`: from `gpuRevision` when the owner chose, before any detection. */
-export function saveGpuOn(selection: GpuSelection, revision: string, path = GPU_SETTINGS_PATH): void {
-  write({ enabled: true, ...selection }, path, revision);
+export interface GpuTicket { request: number; series: string; /** The file when the request was made. */ before: { revision: string; request?: number } }
+
+/** Take one as soon as the owner asks, before any detection. */
+export function takeGpuTicket(path = GPU_SETTINGS_PATH): Promise<GpuTicket> {
+  return exclusive(path, () => {
+    const saved = readGpuSettings(path);
+    const { series, last } = nextRequest(path, saved);
+    return { request: last, series, before: { revision: gpuRevision(path), request: saved.request } };
+  });
+}
+
+/** Off never needs detection, and keeps the selection for the next time. Resolves to the new revision. */
+export function saveGpuOff(path = GPU_SETTINGS_PATH): Promise<string> {
+  return exclusive(path, () => {
+    const saved = readGpuSettings(path);
+    const { devices, names, problem } = saved;
+    // An empty list is not a valid selection, so it reads back as "unknown" rather than "every GPU".
+    return replace(path, { enabled: false, ...(problem ? { devices: [] } : devices ? { devices } : {}), ...(names ? { names } : {}), request: nextRequest(path, saved).last });
+  });
+}
+
+/**
+ * `select` sees the choice as it is saved at that moment, so resuming never brings back an older
+ * selection. `stillWanted` is asked last. Resolves to the new revision, or to why nothing changed.
+ */
+export function saveGpuOn(select: (saved: GpuSettings) => GpuSelection | { error: string }, ticket: GpuTicket, path = GPU_SETTINGS_PATH, stillWanted = () => true): Promise<{ revision: string } | { error: string }> {
+  return exclusive(path, () => {
+    const saved = readGpuSettings(path);
+    if (!stillWanted()) throw new GpuChoiceSuperseded("newer");
+    // Checked before any number is compared. A counter below this ticket was put back from a copy.
+    const counter = readCounter(path);
+    if (counter?.series !== ticket.series || counter.last < ticket.request) throw new GpuChoiceSuperseded("order-lost");
+    if ((saved.request ?? 0) >= ticket.request) throw new GpuChoiceSuperseded("newer");
+    // Changed, but not by a numbered request: nothing says which came first, so keep what is there.
+    if (saved.request === ticket.before.request && gpuRevision(path) !== ticket.before.revision) throw new GpuChoiceSuperseded("edited");
+    if (saved.request === undefined && ticket.before.request !== undefined) throw new GpuChoiceSuperseded("edited");
+    const selection = select(saved);
+    if ("error" in selection) return selection;
+    return { revision: replace(path, { enabled: true, ...selection, request: ticket.request }) };
+  });
 }
 
 // ---------- the selection ----------
@@ -346,7 +442,8 @@ export interface GpuCommandOptions {
   env?: NodeJS.ProcessEnv;
 }
 
-export function gpuStatus(inventory: GpuInventory, settings: GpuSettings, opts: GpuCommandOptions = {}) {
+/** `inventory` is undefined when no hardware was looked at, and the hardware fields are then null. */
+export function gpuStatus(inventory: GpuInventory | undefined, settings: GpuSettings, opts: GpuCommandOptions = {}) {
   const blocked = gpuBlockedByEnv(opts.env);
   const permitted = gpuAllowed(settings, { env: opts.env, legacyHelper: opts.helperInstalled });
   return {
@@ -354,16 +451,17 @@ export function gpuStatus(inventory: GpuInventory, settings: GpuSettings, opts: 
     enabled: settings.enabled ?? null,
     selection: settings.problem ? "unknown" as const : settings.devices ? "custom" as const : "all" as const,
     ...(settings.devices ? { devices: settings.devices } : {}),
+    ...(settings.names ? { names: settings.names } : {}),
     ...(settings.problem ? { settingsProblem: settings.problem } : {}),
-    missing: missingGpus(inventory.gpus, settings),
+    missing: inventory ? missingGpus(inventory.gpus, settings) : null,
     /** What applies in a new process started with this environment. */
     permitted,
     permittedBy: !permitted ? null : settings.enabled === undefined ? "hand-installed-helper" as const : "owner" as const,
     blockedByEnvironment: blocked,
     localHelper: opts.helperInstalled === undefined ? "not-in-this-cli" as const : opts.helperInstalled ? "installed" as const : "not-installed" as const,
     acceleration: "not-verified" as const,
-    detectionProblems: inventory.problems,
-    gpus: inventory.gpus.map(d => ({ ...d, selected: selectedGpus([d], settings).length > 0 })),
+    detectionProblems: inventory?.problems ?? null,
+    gpus: inventory?.gpus.map(d => ({ ...d, selected: selectedGpus([d], settings).length > 0 })) ?? null,
     settingsPath: opts.path ?? GPU_SETTINGS_PATH,
   };
 }
@@ -375,11 +473,11 @@ export function formatGpuStatus(s: ReturnType<typeof gpuStatus>): string {
   return [
     `GPU use: ${state}`,
     ...(s.blockedByEnvironment ? ["  Blocked in this terminal by CONTINUITY_GPU. The saved choice is unchanged."] : []),
-    "GPUs found on this computer:",
+    ...(!s.gpus ? s.devices ? [`Kept for next time: ${s.devices.map(id => s.names?.[id] ?? id).join(", ")}`] : [] : ["GPUs found on this computer:",
     ...(s.gpus.length ? s.gpus.map((d, i) => `  ${i + 1}. ${d.name} · ${gpuMemoryLabel(d)} · ${d.usableBackend ? "can run the local model" : d.reason}${d.usableBackend && d.selected && s.selection === "custom" ? " · selected" : ""}`)
-      : ["  None. Kontinuity works without one."]),
-    ...s.detectionProblems.map(p => `  ${p}`),
-    ...(s.missing.length ? [`Selected but not available: ${s.missing.map(m => m.name).join(", ")}. No other GPU is used in its place. Pick again with --device or --all.`] : []),
+      : ["  None. Kontinuity works without one."])]),
+    ...(s.detectionProblems ?? []).map(p => `  ${p}`),
+    ...(s.missing?.length ? [`Selected but not available: ${s.missing.map(m => m.name).join(", ")}. No other GPU is used in its place. Pick again with --device or --all.`] : []),
     s.localHelper === "not-in-this-cli" ? "This CLI runs no models and gets no faster. It saves the choice for the Kontinuity Deck on this computer."
       : s.localHelper === "installed" ? "Local model helper: installed. Only a running Deck can confirm that it works on the GPU: see Settings there."
       : "Local model helper: not installed, so nothing in Kontinuity uses the GPU. See docs/gpu.md.",
@@ -395,17 +493,22 @@ export async function gpuCommand(input: { rest: string[]; devices?: string[]; al
   if (sub !== "on" && (input.devices || input.all)) return { error: `--device and --all go with kontinuity gpu on. ${GPU_USAGE}`, code: 2 };
   if (input.devices && input.all) return { error: "Use either --device or --all, not both.", code: 2 };
   const path = opts.path ?? GPU_SETTINGS_PATH;
-  const revision = gpuRevision(path);
-  try {
-    if (sub === "off") saveGpuOff(path);
-    const inventory = await detectGpus(opts.probe);
-    if (sub === "on") {
-      const selection = resolveGpuRequest(input.all ? "all" : input.devices, inventory.gpus, readGpuSettings(path), { rowNumbers: true });
-      if ("error" in selection) return { error: [selection.error, ...inventory.problems, "Nothing changed."].join(" "), code: 2 };
-      saveGpuOn(selection, revision, path);
-    }
+  const report = (inventory?: GpuInventory) => {
     const status = gpuStatus(inventory, readGpuSettings(path), opts);
     return { text: formatGpuStatus(status), json: status };
+  };
+  try {
+    if (sub === "off") {
+      await saveGpuOff(path);
+      return report();
+    }
+    const ticket = sub === "on" ? await takeGpuTicket(path) : undefined;
+    const inventory = await detectGpus(opts.probe);
+    if (ticket) {
+      const saved = await saveGpuOn(now => resolveGpuRequest(input.all ? "all" : input.devices, inventory.gpus, now, { rowNumbers: true }), ticket, path);
+      if ("error" in saved) return { error: [saved.error, ...inventory.problems, "Nothing changed."].join(" "), code: 2 };
+    }
+    return report(inventory);
   } catch (e) {
     if (e instanceof GpuChoiceSuperseded) return { error: `${e.message} Run the command again if you still want it.`, code: 1 };
     return { error: `Could not save the GPU setting (${(e as NodeJS.ErrnoException).code ?? "unknown error"}) at ${path}.`, code: 1 };

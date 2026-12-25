@@ -78,6 +78,17 @@
       { "args": ["gpu", "on"], "code": 2, "err": ["damaged"] },
       { "args": ["gpu", "on", "--all"], "code": 0, "saved": { "enabled": true } }
     ] },
+    { "name": "a file that does not say yes or no is off, not unset", "raw": "{}", "steps": [
+      { "args": ["gpu", "--json"], "code": 0, "json": { "enabled": false, "permitted": false, "selection": "unknown", "settingsProblem": "damaged" }, "savedRaw": "{}" },
+      { "args": ["gpu", "on"], "code": 2, "err": ["damaged"] }
+    ] },
+    { "name": "a misspelled setting is off, not unset", "raw": "{\"enabeld\":false}", "steps": [
+      { "args": ["gpu", "--json"], "code": 0, "json": { "enabled": false, "permitted": false, "settingsProblem": "damaged" } }
+    ] },
+    { "name": "off looks at no hardware and says what it kept", "saved": { "enabled": true, "devices": ["GPU-A"], "names": { "GPU-A": "Test GPU A" } }, "steps": [
+      { "args": ["gpu", "off"], "tools": "broken", "code": 0, "out": ["GPU use: off", "Kept for next time: Test GPU A"], "not": ["GPUs found", "did not answer"] },
+      { "args": ["gpu", "off", "--json"], "code": 0, "json": { "enabled": false, "selection": "custom", "gpus": null, "missing": null, "detectionProblems": null } }
+    ] },
     { "name": "the environment only blocks, and never changes the file", "saved": { "enabled": true }, "steps": [
       { "args": ["gpu", "--json"], "env": { "CONTINUITY_GPU": "0" }, "code": 0, "saved": { "enabled": true }, "json": { "enabled": true, "permitted": false, "blockedByEnvironment": true } },
       { "args": ["gpu"], "env": { "CONTINUITY_GPU": "0" }, "code": 0, "out": ["Blocked in this terminal by CONTINUITY_GPU"] },
