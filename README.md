@@ -23,7 +23,7 @@ git clone https://github.com/Keon-Systems/keon-kontinuity-cli.git
 cd keon-kontinuity-cli
 npm ci
 npm pack
-npm install --global ./keon-systems-kontinuity-cli-0.4.0.tgz
+npm install --global ./keon-systems-kontinuity-cli-0.4.1.tgz
 kontinuity --version
 kontinuity demo
 ~~~
