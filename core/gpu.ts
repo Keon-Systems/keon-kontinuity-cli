@@ -24,8 +24,8 @@ import { acquireLock } from "./projects.ts";
 export type GpuVendor = "nvidia" | "amd" | "intel" | "apple" | "unknown";
 export type GpuBackend = "cuda" | "vulkan" | "metal";
 
-/** What the local model helper in this release can run on. Vulkan and Metal are planned. */
-export const IMPLEMENTED_BACKENDS: readonly GpuBackend[] = ["cuda"];
+/** What the local model helper in this release can run on. */
+export const IMPLEMENTED_BACKENDS: readonly GpuBackend[] = ["cuda", "vulkan", "metal"];
 
 export interface GpuDevice {
   /** Stable across restarts: NVIDIA UUID, PCI address or Windows device id. */
@@ -50,6 +50,18 @@ export interface GpuInventory {
   problems: string[];
 }
 
+export interface GpuTest {
+  ok: boolean;
+  at: string;
+  backend?: GpuBackend;
+  /** Device names the backend itself reported. */
+  devices?: string[];
+  freeBytes?: number;
+  /** Time for one short generation after warm-up. */
+  briefMs?: number;
+  reason?: string;
+}
+
 export interface GpuSettings {
   /** Absent until the owner chooses. */
   enabled?: boolean;
@@ -61,6 +73,8 @@ export interface GpuSettings {
   problem?: "damaged" | "unreadable";
   /** Number of the request that saved this file. A hand edit or an older version leaves none. */
   request?: number;
+  /** Last helper start. Recording it is not a choice. */
+  test?: GpuTest;
 }
 
 export const GPU_SETTINGS_PATH = join(CONFIG_DIR, "gpu.json");
@@ -73,6 +87,21 @@ const validRequest = (n: unknown): n is number => typeof n === "number" && Numbe
  * Only a file that does not exist means "not chosen", which is what lets a hand-installed helper
  * run. A file that is there but does not say yes or no reads as OFF: it may have held a "no".
  */
+function parseTest(raw: unknown): GpuTest | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const t = raw as Record<string, unknown>;
+  if (typeof t.ok !== "boolean" || typeof t.at !== "string") return undefined;
+  const size = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  return {
+    ok: t.ok, at: t.at,
+    ...(t.backend === "cuda" || t.backend === "vulkan" || t.backend === "metal" ? { backend: t.backend } : {}),
+    ...(Array.isArray(t.devices) && t.devices.every(d => typeof d === "string") ? { devices: t.devices as string[] } : {}),
+    ...(size(t.freeBytes) ? { freeBytes: t.freeBytes as number } : {}),
+    ...(size(t.briefMs) ? { briefMs: t.briefMs as number } : {}),
+    ...(typeof t.reason === "string" ? { reason: t.reason } : {}),
+  };
+}
+
 export function readGpuSettings(path = GPU_SETTINGS_PATH): GpuSettings {
   let text: string;
   try { text = readFileSync(path, "utf8"); }
@@ -84,7 +113,11 @@ export function readGpuSettings(path = GPU_SETTINGS_PATH): GpuSettings {
   const damaged: GpuSettings = { enabled: false, problem: "damaged" };
   try {
     const raw = JSON.parse(text) as Record<string, unknown> | null;
-    if (!raw || typeof raw !== "object" || typeof raw.enabled !== "boolean") return damaged;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return damaged;
+    const test = parseTest(raw.test);
+    // A start records a test before the owner has chosen. That file is not a choice, and not damage.
+    if (raw.enabled === undefined && raw.devices === undefined && raw.names === undefined && raw.request === undefined && test) return { test };
+    if (typeof raw.enabled !== "boolean") return damaged;
     if (raw.devices !== undefined && !(Array.isArray(raw.devices) && raw.devices.length && raw.devices.every(validId))) return { ...damaged, ...(validRequest(raw.request) ? { request: raw.request } : {}) };
     const devices = raw.devices ? [...new Set(raw.devices as string[])] : undefined;
     const names = Object.entries(raw.names && typeof raw.names === "object" ? raw.names : {})
@@ -94,8 +127,28 @@ export function readGpuSettings(path = GPU_SETTINGS_PATH): GpuSettings {
       ...(devices ? { devices } : {}),
       ...(names.length ? { names: Object.fromEntries(names) as Record<string, string> } : {}),
       ...(validRequest(raw.request) ? { request: raw.request } : {}),
+      ...(test ? { test } : {}),
     };
   } catch { return damaged; }
+}
+
+function stored(settings: GpuSettings): Record<string, unknown> {
+  return {
+    ...(settings.enabled !== undefined ? { enabled: settings.enabled } : {}),
+    ...(settings.devices ? { devices: settings.devices } : {}),
+    ...(settings.names ? { names: settings.names } : {}),
+    ...(settings.request !== undefined ? { request: settings.request } : {}),
+    ...(settings.test ? { test: settings.test } : {}),
+  };
+}
+
+/** Choosing different GPUs drops the old test result: it described other hardware. */
+export function saveGpuTest(test: GpuTest, path = GPU_SETTINGS_PATH): Promise<string> {
+  return exclusive(path, () => {
+    const saved = readGpuSettings(path);
+    if (saved.problem) return gpuRevision(path);
+    return replace(path, stored({ ...saved, test }));
+  });
 }
 
 /** Changes on every save, even one with the same content. */
@@ -194,9 +247,9 @@ export function takeGpuTicket(path = GPU_SETTINGS_PATH): Promise<GpuTicket> {
 export function saveGpuOff(path = GPU_SETTINGS_PATH): Promise<string> {
   return exclusive(path, () => {
     const saved = readGpuSettings(path);
-    const { devices, names, problem } = saved;
+    const { devices, names, problem, test } = saved;
     // An empty list is not a valid selection, so it reads back as "unknown" rather than "every GPU".
-    return replace(path, { enabled: false, ...(problem ? { devices: [] } : devices ? { devices } : {}), ...(names ? { names } : {}), request: nextRequest(path, saved).last });
+    return replace(path, stored({ enabled: false, ...(problem ? { devices: [] } : devices ? { devices } : {}), ...(names ? { names } : {}), ...(test ? { test } : {}), request: nextRequest(path, saved).last }));
   });
 }
 
@@ -217,7 +270,8 @@ export function saveGpuOn(select: (saved: GpuSettings) => GpuSelection | { error
     if (saved.request === undefined && ticket.before.request !== undefined) throw new GpuChoiceSuperseded("edited");
     const selection = select(saved);
     if ("error" in selection) return selection;
-    return { revision: replace(path, { enabled: true, ...selection, request: ticket.request }) };
+    const same = JSON.stringify(selection.devices) === JSON.stringify(saved.devices);
+    return { revision: replace(path, stored({ enabled: true, ...selection, ...(same && saved.test ? { test: saved.test } : {}), request: ticket.request })) };
   });
 }
 
@@ -309,14 +363,12 @@ export function systemGpuProbe(): GpuProbe {
 
 const MIB = 1024 * 1024;
 const NO_BUILD = "Not supported on this kind of computer";
-const PLANNED: Partial<Record<GpuBackend, string>> = { vulkan: "Vulkan", metal: "Metal" };
 
 /** Rows as the platform code finds them. `finish` decides what this release can do with each. */
 type Row = Omit<GpuDevice, "usableBackend">;
 function finish(row: Row): GpuDevice {
   const usableBackend = row.candidateBackends.find(b => IMPLEMENTED_BACKENDS.includes(b)) ?? null;
-  const planned = PLANNED[row.candidateBackends[0]];
-  return { ...row, usableBackend, ...(usableBackend ? {} : { reason: row.reason ?? `Not usable yet. ${planned} support is planned, and this release runs models on NVIDIA GPUs only` }) };
+  return { ...row, usableBackend, ...(usableBackend ? {} : { reason: row.reason ?? NO_BUILD }) };
 }
 
 /** Device text reaches a terminal and the Deck: one line, no control characters. */
