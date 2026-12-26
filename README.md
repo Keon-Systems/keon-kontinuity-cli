@@ -20,7 +20,7 @@ To try a handoff without saving anything, run `kontinuity demo`. Two synthetic a
 
 ### Save your first decision
 
-If you already use a Gateway or direct Cortex service, keep your existing setup and follow the [connection guide](https://kontinuity.net/cli/#connect). On a fresh installation, start local memory first.
+If you already use a [Gateway](https://kontinuity.net/cli/#gateway) or [direct Cortex service](https://kontinuity.net/cli/#direct-cortex), keep your existing setup and follow its guide. On a fresh installation, start local memory first.
 
 ~~~sh
 kontinuity init
