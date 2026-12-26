@@ -12,11 +12,39 @@ The product is Kontinuity. The npm package is `@keon-systems/kontinuity-cli`. Th
 
 Use Node.js 22.18 or newer on Linux, macOS, or Windows.
 
-Install the released package with `npm install --global @keon-systems/kontinuity-cli`, download the tarball and its checksum from [GitHub Releases](https://github.com/Keon-Systems/keon-kontinuity-cli/releases/latest), or build from source below. The [hosted handoff verification](docs/hosted-release-verification.md) records the reader, writer, and owner check.
+~~~sh
+npm install --global @keon-systems/kontinuity-cli
+~~~
+
+To try a handoff without saving anything, run `kontinuity demo`. Two synthetic agents show how a private decision becomes visible after a scripted confirmation. This runs in memory without credentials or a hosted service. Use `kontinuity demo --json` for the structured result.
+
+### Save your first decision
+
+If you already use a Gateway or direct Cortex service, keep your existing setup and follow the [connection guide](https://kontinuity.net/cli/#connect). On a fresh installation, start local memory first.
+
+~~~sh
+kontinuity init
+~~~
+
+**1. Save a decision.** Run this example only if you approve storing the sentence and sharing it with every role in `proj_first`.
+
+~~~sh
+kontinuity --as codex --project proj_first remember "[decision] Run the checkout tests before release." --user-confirmed
+~~~
+
+**2. Read it back.** Open a fresh terminal under the same account on this computer. Run this command or ask your next agent to run only this command.
+
+~~~sh
+kontinuity --as claude --project proj_first recall checkout
+~~~
+
+Check that the sentence matches and that the short ID after `shared` in the first result matches the ID after `id=` in the second. The names `codex` and `claude` select roles. Neither command calls a model.
+
+[Try a decision from your own project and optionally tell us how it went](https://kontinuity.net/docs/quickstart/#local). Keep the project name the same in both commands and search for an exact word from your sentence.
 
 ### Build from source
 
-Building from source also requires Git.
+Building from source requires Git. A prebuilt tarball and checksum are available from [GitHub Releases](https://github.com/Keon-Systems/keon-kontinuity-cli/releases/latest).
 
 ~~~sh
 git clone https://github.com/Keon-Systems/keon-kontinuity-cli.git
@@ -28,17 +56,13 @@ kontinuity --version
 kontinuity demo
 ~~~
 
-The demo runs in memory with two synthetic agents. It shows a private decision, a scripted confirmation, and the second agent reading the shared decision. It uses no credentials or hosted service. Use `kontinuity demo --json` for the structured result.
-
 If you already have a Kontinuity installation providing these commands, use `node dist/cli/continuity.js --help` from this checkout to try the standalone CLI alongside it.
 
 ## Keep memory on this computer
 
-Run these commands from the same account. The example records a sample decision, stops the local service and reads it again as another agent. Replace the sample with a statement you want to keep.
+After saving the [sample decision](#save-your-first-decision), stop the local service and read the same record again. The read restarts the service automatically.
 
 ~~~sh
-kontinuity init
-kontinuity --as codex --project proj_first remember "Run the checkout tests before release." --user-confirmed
 kontinuity local stop
 kontinuity --as claude --project proj_first recall checkout
 kontinuity local status
@@ -83,6 +107,8 @@ kontinuity --as pi --context work task board
 The standalone `task board` command is read-only. Claiming, completing, and spawning task workers remain features of the full Kontinuity CLI.
 
 ## Connect to shared memory
+
+The [hosted handoff verification](docs/hosted-release-verification.md) records the reader, writer, and owner check.
 
 For hosted memory, get a Keon MCP Gateway credential and the project profile from your administrator. Enroll each machine with the credential issued for it. Login prompts for the secret without echoing it and checks the credential before storing it.
 

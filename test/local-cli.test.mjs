@@ -21,6 +21,41 @@ function machine(t) {
   return { run, env, config: join(cwd, '.config', 'continuity') };
 }
 
+test('the printed first handoff works across processes and survives a local restart', t => {
+  const { run, config } = machine(t);
+  const guide = 'https://kontinuity.net/docs/quickstart/#local';
+  const demo = run(['demo']);
+  assert.ok(demo.includes('kontinuity init') && demo.includes(guide));
+  assert.deepEqual(Object.keys(JSON.parse(run(['demo', '--json']))).sort(), ['decision', 'steps', 'synthetic']);
+  assert.equal(existsSync(config), false);
+
+  const init = run(['init']);
+  assert.ok(init.includes('fresh terminal') && init.includes(guide));
+  const commands = init.split(/\r?\n/).map(line => line.trim()).filter(line => line.startsWith('kontinuity '));
+  const sentence = '[decision] Run the checkout tests before release.';
+  assert.deepEqual(commands, [
+    `kontinuity --as codex --project proj_first remember "${sentence}" --user-confirmed`,
+    'kontinuity --as claude --project proj_first recall checkout',
+  ]);
+  // Parse only the fixed examples above. Never hand CLI output to a shell.
+  const [writer, reader] = commands.map(command =>
+    Array.from(command.matchAll(/"([^"]+)"|(\S+)/g), match => match[1] ?? match[2]).slice(1));
+  run(writer.slice(0, -1), 3);
+  assert.doesNotMatch(run(reader), /Run the checkout tests/);
+  const saved = run(writer);
+  const id = saved.match(/remembered · shared (\S+)/)?.[1];
+  assert.ok(id && saved.includes(sentence));
+  const check = () => {
+    const read = run(reader);
+    assert.ok(read.includes(sentence));
+    assert.equal(read.match(/\bid=(\S+)/)?.[1], id);
+  };
+  check();
+  run(['local', 'stop']);
+  check();
+  assert.deepEqual(Object.keys(JSON.parse(run(['init', '--json']))).sort(), ['dbPath', 'running', 'url']);
+});
+
 test('clean machine starts persistent private SQLite, with isolated projects and a reversible stop', t => {
   const { run, config } = machine(t);
   const status = () => JSON.parse(run(['local', 'status', '--json']));
