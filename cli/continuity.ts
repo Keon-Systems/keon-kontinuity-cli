@@ -2008,12 +2008,18 @@ async function main() {
       const { localMemory } = await import("../core/local.ts");
       const { running, dbPath, url } = await localMemory(action as "start" | "status" | "stop");
       const summary = running ? "Local memory running on " + url : "Local memory stopped";
-      const next = 'kontinuity --as codex --project proj_first remember "Run the checkout tests before release." --user-confirmed';
       return out(a, [summary, "Database: " + dbPath, ...(a.cmd === "init" ? [
-        "Store only text you have approved. Try this example, then read it as another agent:",
-        "  " + next, "  kontinuity --as claude --project proj_first recall checkout",
-        "Use the same --project on this machine. Stop with kontinuity local stop.",
-        "For a hosted account, use kontinuity gateway login with your assigned credential."
+        "",
+        "1. Save this example only if you approve sharing it with every role in proj_first.",
+        '  kontinuity --as codex --project proj_first remember "[decision] Run the checkout tests before release." --user-confirmed',
+        "",
+        "2. Open a fresh terminal under the same account on this computer.",
+        "   Run this command or ask your next agent to run only this command.",
+        "  kontinuity --as claude --project proj_first recall checkout",
+        "",
+        "Check that the sentence matches. The short ID after “shared” should match the one after “id=”.",
+        "For your own project and optional feedback, visit https://kontinuity.net/docs/quickstart/#local",
+        "Stop local memory with kontinuity local stop."
       ] : [])].join("\n"), { running, dbPath, url });
     } catch (error) { return die(errText(error), 5); }
   }

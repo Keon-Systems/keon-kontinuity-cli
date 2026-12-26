@@ -76,5 +76,13 @@ export async function runHandoffDemo(): Promise<DemoResult> {
 }
 
 export function renderHandoffDemo(result: DemoResult): string {
-  return ["Kontinuity handoff demo (synthetic; no credentials or network)", ...result.steps.map((step, i) => `${i + 1}. ${step.outcome}`), `Decision: ${result.decision}`].join("\n");
+  return [
+    "Kontinuity handoff demo (synthetic; no credentials or network)",
+    ...result.steps.map((step, i) => `${i + 1}. ${step.outcome}`),
+    `Decision: ${result.decision}`,
+    "",
+    "Nothing was saved. On a fresh installation, run kontinuity init to start local memory.",
+    "Already connected to a Gateway or Cortex service? Keep your existing setup.",
+    "For your own project and optional feedback, visit https://kontinuity.net/docs/quickstart/#local",
+  ].join("\n");
 }
