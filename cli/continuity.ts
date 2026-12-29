@@ -49,6 +49,7 @@ import { GatewayClient, GatewayContractError, GatewayProfileError, GatewayRefuse
 import { gatewayStatus, loginGateway, logoutGateway } from "../core/gateway-enrollment.ts";
 
 import { loadConfig } from "../src/config.ts";
+import { maybeNotifyUpdate } from "../src/update-check.ts";
 import { packageVersion } from "../shared/package-version.ts";
 import { getContext, listContexts, saveContext, selectedContextName, type NamedContext } from "../core/contexts.ts";
 import { displayBoard, formatBoard } from "../core/board.ts";
@@ -1984,6 +1985,9 @@ Agent integration
 
 Use --as or CONTINUITY_RUNTIME for commands that act as an agent.
 Hosted memory requires an issued Gateway credential. See the README for setup.
+In a terminal, kontinuity checks npm for a newer release at most once a day and
+prints one stderr line when an update exists. Skip with CONTINUITY_NO_UPDATE_CHECK=1
+or NO_UPDATE_NOTIFIER.
 Exit codes: 0 success, 1 error, 2 usage, 3 confirmation required, 4 unreachable,
 5 unconfigured, 6 paused, 7 refused, 8 not all saved.`;
 
@@ -1992,6 +1996,7 @@ Exit codes: 0 success, 1 error, 2 usage, 3 confirmation required, 4 unreachable,
 async function main() {
   let a: Args;
   try { a = parseArgs(process.argv.slice(2)); } catch (e) { return die(e instanceof Error ? e.message : String(e), 2); }
+  maybeNotifyUpdate({ json: a.json });
   if (a.version) {
     try { return process.stdout.write(`${packageVersion()}\n`); } catch (e) { return die(errText(e), 1); }
   }
