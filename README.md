@@ -76,7 +76,7 @@ Existing configuration takes priority. Setup leaves `config.json`, Gateway crede
 
 ## Choose whether Kontinuity may use your GPU
 
-This CLI runs no models, so nothing in it gets faster. It lists this computer's GPUs and saves whether the Kontinuity Deck on the same computer may use them, in `~/.config/continuity/gpu.json`.
+This CLI runs no models, so nothing in it gets faster. Local model inference, including Fast chat, lives in Kontinuity Deck. This CLI lists this computer's GPUs and saves whether Deck on the same computer may use them, in `~/.config/continuity/gpu.json`. GPU use stays off until you turn it on.
 
 ~~~sh
 kontinuity gpu                            # list GPUs and the saved choice
@@ -86,7 +86,11 @@ kontinuity gpu on --all                   # clear a selection and use every supp
 kontinuity gpu off                        # turn off, keep the selection
 ~~~
 
-Being listed is not proof that a GPU works. The Deck can use NVIDIA GPUs on 64-bit Windows and Linux today. Others are listed with the reason they cannot be used. If a selected GPU is missing, the command names it and never uses another in its place. A command that is refused changes nothing and exits 2. If a newer choice was saved meanwhile, it is kept and the command exits 1. `kontinuity gpu off` looks at no hardware. `CONTINUITY_GPU=0` blocks GPU use for one process and never changes the saved choice.
+`kontinuity gpu` detects hardware with the tools available on this computer: `nvidia-smi` for NVIDIA GPUs, display adapters on Windows and Linux, and `system_profiler` on macOS. Being listed is not proof that a GPU works. A listed GPU is marked as able to run the local model only when this release has a backend for it. If a selected GPU is missing, the command names it and uses no other GPU in its place. A refused command changes nothing and exits 2. If a newer choice was saved meanwhile, that choice is kept and the command exits 1. `kontinuity gpu off` looks at no hardware.
+
+`CONTINUITY_GPU=0` turns GPU use off for one process and never changes the saved choice.
+
+This CLI never starts a model, so it never reports which GPU a local model is using. Deck shows `Running on <GPU>` only after that use is verified. Fast chat in Deck uses Qwen3 1.7B, an optional 1.8 GB download. The Linux x86-64 Deck installer ships Vulkan. CUDA is source-only. AMD, Intel, and Apple GPUs are experimental and untested. Deck 0.1.5 is available for Linux x86-64 only.
 
 `core/gpu.ts` and `test/gpu-contract/` are copied from the Kontinuity Deck's source, which decides these rules. Change them there. The tests here fail if a copy is edited on its own.
 
