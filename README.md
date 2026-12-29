@@ -18,6 +18,10 @@ npm install --global @keon-systems/kontinuity-cli
 
 To try a handoff without saving anything, run `kontinuity demo`. Two synthetic agents show how a private decision becomes visible after a scripted confirmation. This runs in memory without credentials or a hosted service. Use `kontinuity demo --json` for the structured result.
 
+When stdout and stderr are a terminal, `kontinuity` checks the npm `latest` dist-tag for `@keon-systems/kontinuity-cli` at most once every 24 hours. The check uses a 1.5 second timeout. A network failure, timeout, or unexpected registry response is silent and does not change the command's result. If a newer version is already known, the CLI prints one stderr line with the installed version, the latest version, and `npm install --global @keon-systems/kontinuity-cli`. The last check is stored in `~/.config/continuity/update-check.json`.
+
+The check is skipped when stdout or stderr is not a TTY, when `CI` is set, when `--json` is used, when `CONTINUITY_NO_UPDATE_CHECK=1`, or when `NO_UPDATE_NOTIFIER` is set.
+
 ### Save your first decision
 
 If you already use a [Gateway](https://kontinuity.net/cli/#gateway) or [direct Cortex service](https://kontinuity.net/cli/#direct-cortex), keep your existing setup and follow its guide. On a fresh installation, start local memory first.
