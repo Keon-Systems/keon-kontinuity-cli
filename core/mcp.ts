@@ -31,7 +31,7 @@ import { crossProfileRecall, recallRows, reportProfileAccess } from "./recall.ts
 import { journalDelivery } from "./scorecard.ts";
 import { commitForApplied } from "./githooks.ts";
 import { describeError, GuardError, MAX_CONTENT_BYTES, oneLine } from "./guard.ts";
-import { formatPreWrite, preWriteCheck, share, writePrivate, type PreWriteReport } from "./memory.ts";
+import { formatPreWrite, ownPending, preWriteCheck, share, writePrivate, type PreWriteReport } from "./memory.ts";
 import { requirePrivateStaging } from "./staging.ts";
 import { writePrivateDurable, type WriteOutcome } from "./outbox.ts";
 import { buildBriefing } from "./briefing.ts";
@@ -214,13 +214,9 @@ async function toolStage(rt: Runtime, sessionId: string, args: Args): Promise<st
 }
 
 function toolPending(rt: Runtime): string[] {
-  const p = rt.state.pending;
-  if (p.length === 0) return ["no pending items"];
-  const line = (x: (typeof p)[number]) => {
-    const r = x.runtime ?? "pi";
-    return `${short(x.shardId)}  ${x.createdAt.slice(0, 10)}  ${r === rt.runtimeName ? "" : `(from ${r}) `}${oneLine(x.content)}`;
-  };
-  return [...p.map(line), ``, `Items "(from <runtime>)" can only be shared from that runtime.`];
+  const pending = ownPending(rt);
+  if (!pending.length) return ["no pending items"];
+  return pending.map((x) => `${short(x.shardId)}  ${x.createdAt.slice(0, 10)}  ${oneLine(x.content)}`);
 }
 
 /** The commit carrying `Continuity-Applied: <id>` is the automatic --evidence ref for outcomes. */
