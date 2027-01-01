@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- Scope ordinary pending and review output, MCP pending results and pending counts to the calling role. Owners can explicitly request a combined local review with `review --user-confirmed`. Existing records stay in place.
+- Include the CLI update notice and GPU compatibility changes from main. Set `CONTINUITY_NO_UPDATE_CHECK=1` to disable update checks.
+
 ## 0.4.1
 
 - Adds `kontinuity gpu`, which lists this computer's GPUs and saves whether the Kontinuity Deck on the same computer may use them, in `~/.config/continuity/gpu.json`. This CLI runs no models, so nothing in it gets faster.

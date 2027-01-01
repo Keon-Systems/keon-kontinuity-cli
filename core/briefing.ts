@@ -5,6 +5,7 @@
  * every excluded one an `access_omitted` — so later `application` events are legal.
  */
 
+import { ownPending } from "./memory.ts";
 import type { RecallResultItem, ShardDetail } from "../src/cortex.ts";
 import { branchWarnings, branchWarningSuffix, type BranchCheck, type BranchWarning } from "./blame.ts";
 import { dropStaleTaskMirrors, parseTask, taskIdsIn } from "./board.ts";
@@ -716,7 +717,7 @@ export async function buildBriefing(rt: Runtime, sessionId: string, opts: Briefi
     push(`${upcoming.length} deferred idea(s) on the north star; next revisit ${upcoming[0].revisit}.`);
   }
   // Vocabulary is dropped from the briefing to `kontinuity status` ([decision] 2026-11-03).
-  const pending = rt.state.pending.length;
+  const pending = ownPending(rt).length;
   const reviewHint = rt.runtimeName === "pi" ? "/continuity review" : "`kontinuity pending`";
   if (!opts.confirmedOnly && pending > 0) push(`${pending} inferred item(s) await the user's review (${reviewHint}).`);
   // The order statement moved to docs (docs/briefing.md) — no ORDER_LINE footer any more.

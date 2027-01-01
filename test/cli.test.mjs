@@ -93,6 +93,18 @@ test('a staged record stays private until the owner confirms it, then another ma
   const pending = await run([...claude, 'pending'], first);
   assert.equal(pending.code, 0, pending.stderr);
   assert.match(pending.stdout, /Cap retry attempts at two/);
+  // Both runtimes use the same local mirror. Shared state must survive filtered reads.
+  for (const view of ['pending', 'review']) {
+    for (const format of [[], ['--json']]) {
+      const other = await run([...codex, view, ...format], first);
+      assert.equal(other.code, 0, other.stderr);
+      assert.doesNotMatch(other.stdout, /Cap retry attempts at two/);
+      if (format.length) assert.deepEqual(JSON.parse(other.stdout).pending, []);
+    }
+  }
+  const ownerReview = await run([...codex, 'review', '--user-confirmed'], first);
+  assert.equal(ownerReview.code, 0, ownerReview.stderr);
+  assert.match(ownerReview.stdout, /Cap retry attempts at two/);
   const source = [...fake.shards.values()].find((item) => item.content.includes(record));
   assert.ok(source);
   const before = await run([...codex, 'briefing'], second);

@@ -46,6 +46,10 @@ Check that the sentence matches and that the short ID after `shared` in the firs
 
 [Try a decision from your own project and optionally tell us how it went](https://kontinuity.net/docs/quickstart/#local). Keep the project name the same in both commands and search for an exact word from your sentence.
 
+### Review pending local notes
+
+Use `kontinuity --as claude --project proj_first pending` or `review` to see the current role’s queue. Only when the owner asks for a combined review, use `review --user-confirmed` to display all local queues without publishing any notes. The role name and owner flag are caller assertions. A process with access to the same OS account can still read the local files.
+
 ### Build from source
 
 Building from source requires Git. A prebuilt tarball and checksum are available from [GitHub Releases](https://github.com/Keon-Systems/keon-kontinuity-cli/releases/latest).
@@ -55,7 +59,7 @@ git clone https://github.com/Keon-Systems/keon-kontinuity-cli.git
 cd keon-kontinuity-cli
 npm ci
 npm pack
-npm install --global ./keon-systems-kontinuity-cli-0.4.1.tgz
+npm install --global ./keon-systems-kontinuity-cli-0.4.2.tgz
 kontinuity --version
 kontinuity demo
 ~~~

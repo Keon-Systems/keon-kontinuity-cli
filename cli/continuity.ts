@@ -777,12 +777,9 @@ async function cmdHandoff(rt: Runtime, a: Args, sessionId: string) {
 }
 
 function cmdPending(rt: Runtime, a: Args) {
-  const p = rt.state.pending;
-  const line = (x: (typeof p)[number]) => {
-    const r = x.runtime ?? "pi";
-    return `${short(x.shardId)}  ${x.createdAt.slice(0, 10)}  ${r === rt.runtimeName ? "" : `(from ${r}) `}${x.content}`;
-  };
-  out(a, p.length ? [...p.map(line), ``, `Items "(from <runtime>)" can only be shared from that runtime.`].join("\n") : "no pending items", { pending: p, runtime: rt.runtimeName });
+  const pending = ownPending(rt);
+  const lines = pending.map((x) => `${short(x.shardId)}  ${x.createdAt.slice(0, 10)}  ${x.content}`);
+  out(a, lines.join("\n") || "no pending items", { pending, runtime: rt.runtimeName });
 }
 
 function cmdShared(rt: Runtime, a: Args) {
@@ -800,9 +797,9 @@ async function cmdResync(rt: Runtime, a: Args, sessionId: string) {
   out(a, formatResync(rt, rep).join("\n"), { ...rep, runtime: rt.runtimeName, profile: rt.profileId });
 }
 
-/** What awaits the owner's review: every runtime's pending inferences + the confirmed records. */
+/** What awaits the owner's review: this runtime's pending inferences by default + the confirmed records. */
 function cmdReview(rt: Runtime, a: Args) {
-  const p = rt.state.pending;
+  const p = a.userConfirmed ? rt.state.pending : ownPending(rt);
   const s = rt.state.shared.filter((x) => !x.supersededBy);
   const lines = [`## Review — ${p.length} inferred item(s) awaiting confirmation · ${s.length} confirmed record(s)`, ``];
   if (p.length) {
@@ -1486,10 +1483,10 @@ async function cmdStatus(rt: Runtime, a: Args, sessionId: string) {
       ...(weakProfile ? [`WARNING: profile came from the ${rt.profileSource === "cwd" ? "directory name" : "repo folder name"}, not a git remote or pin: it is not stable across machines or checkouts. Pin it with --project, or add a git remote.`] : []),
       ...(ctl.capturePaused ? [`capture PAUSED${ctl.reason ? `: ${oneLine(ctl.reason, 120)}` : ""} (continuity resume)`] : []),
       ...(ob.total > 0 ? [`outbox: ${ob.queued} queued · ${ob.indeterminate} unconfirmed · ${ob.quarantined} refused${obSplit.clause ? ` — ${obSplit.clause}` : ""} (continuity outbox)`] : []),
-      `${shared} shared · ${rt.state.pending.length} pending · ${rt.transport === "gateway" ? "credential via the gateway enrollment (no Cortex secret needed)" : `secret from ${rt.secretSource.startsWith("file:") ? "file" : rt.secretSource}`}`,
+      `${shared} shared · ${ownPending(rt).length} pending · ${rt.transport === "gateway" ? "credential via the gateway enrollment (no Cortex secret needed)" : `secret from ${rt.secretSource.startsWith("file:") ? "file" : rt.secretSource}`}`,
       ...(vocab ? [vocab] : []),
     ].join("\n"),
-    { healthy, transport: rt.transport, gateway: rt.gateway ?? null, ...(rt.context ? { context: rt.context.name, contextRepo: rt.context.repo ?? null } : {}), runtime: rt.runtimeName, role: rt.agent.identity.roleId, actor: rt.agent.identity.actorId, tenant: rt.cfg.tenantId, profile: rt.profileId, lifeProfile: rt.cfg.meProfile, project: rt.projectLabel, session: sessionId, shared, pending: rt.state.pending.length, profileSource: rt.profileSource, generation: rt.generation, capturePaused: ctl.capturePaused, outbox: ob, outboxSplit: { mine: obSplit.mine, myProfiles: obSplit.mineProfiles, others: obSplit.others }, vocabulary: vocab ?? null },
+    { healthy, transport: rt.transport, gateway: rt.gateway ?? null, ...(rt.context ? { context: rt.context.name, contextRepo: rt.context.repo ?? null } : {}), runtime: rt.runtimeName, role: rt.agent.identity.roleId, actor: rt.agent.identity.actorId, tenant: rt.cfg.tenantId, profile: rt.profileId, lifeProfile: rt.cfg.meProfile, project: rt.projectLabel, session: sessionId, shared, pending: ownPending(rt).length, profileSource: rt.profileSource, generation: rt.generation, capturePaused: ctl.capturePaused, outbox: ob, outboxSplit: { mine: obSplit.mine, myProfiles: obSplit.mineProfiles, others: obSplit.others }, vocabulary: vocab ?? null },
   );
   if (!healthy) process.exitCode = 4;
 }
